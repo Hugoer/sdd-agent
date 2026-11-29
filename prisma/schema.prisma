@@ -13,6 +13,8 @@ enum WebhookEventStatus {
   DONE
   IGNORED
   FAILED
+  /// Spec 8 (WGW1): handed to the coding worker; waits for the workspace (or parked, `parked_at`).
+  WAITING_WORKSPACE
 
   @@map("webhook_event_status")
 }
@@ -37,9 +39,14 @@ model WebhookEvent {
   workingStartedAt DateTime?          @map("working_started_at") @db.Timestamptz
   /// Spec 13 (BFW8): when an event that started working was finished for good (`DONE`, `IGNORED`, `FAILED`).
   workingEndedAt   DateTime?          @map("working_ended_at") @db.Timestamptz
+  /// Spec 8 (WG12, plan WP3): set on a `WAITING_WORKSPACE` approval whose run stopped while it waited (row 40); the
+  /// coding worker skips it until `/retry` clears it.
+  parkedAt         DateTime?          @map("parked_at") @db.Timestamptz
 
   @@index([status, availableAt, receivedAt])
   @@index([externalRef, receivedAt])
+  /// Spec 8: the coding worker's claim (the oldest `WAITING_WORKSPACE` row not parked).
+  @@index([status, parkedAt, availableAt, receivedAt])
   @@map("webhook_events")
 }
 
@@ -204,6 +211,7 @@ model Task {
   grillSessions     GrillSession[]
   documents         TaskDocument[]
   documentActions   DocumentAction[]
+  workspaceJobs     WorkspaceJob[]
 
   @@unique([platform, platformId])
   @@map("tasks")
@@ -251,6 +259,7 @@ model Run {
   grillSession         GrillSession?
   documents            TaskDocument[]
   documentActions      DocumentAction[]
+  workspaceJobs        WorkspaceJob[]
 
   @@unique([taskId, number])
   @@index([taskId, startedAt])
@@ -506,4 +515,73 @@ model DocumentAction {
   @@unique([action, sourceCommentId])
   @@index([runId, createdAt])
   @@map("document_actions")
+}
+
+/// Spec 8 (WGW3): the one coding-job lease, a single row (`id` = 'coding'), created by its first claim (plan WP15:
+/// `INSERT … ON CONFLICT DO UPDATE … WHERE <free>`, no seeded row). Only WorkspaceLeaseService writes it.
+model Workspace {
+  id            String    @id
+  /// The `webhook_events.id` of the coding worker's pass holding it (the smoke: a random id); null when free.
+  holderEventId String?   @map("holder_event_id") @db.Uuid
+  holderTaskId  String?   @map("holder_task_id") @db.Uuid
+  takenAt       DateTime? @map("taken_at") @db.Timestamptz
+  /// Renewed every third of `WORKSPACE_LEASE_SECONDS` while the pass runs.
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz
+
+  @@map("workspace")
+}
+
+/// Spec 8 (WG10, WGW17): one row per queue entry, from the hand-off to the job's end. Only WorkspaceJobsStore writes
+/// it; spec 9 adds the Coder's part.
+model WorkspaceJob {
+  /// In the queued comment's marker.
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  taskId          String    @map("task_id") @db.Uuid
+  task            Task      @relation(fields: [taskId], references: [id])
+  runId           String    @map("run_id") @db.Uuid
+  run             Run       @relation(fields: [runId], references: [id])
+  /// The `/approve` (or go-signal approval) event (no foreign key).
+  eventId         String    @map("event_id") @db.Uuid
+  /// When the approval reached the queue.
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// When it had to wait (the queued comment); null = it didn't.
+  queuedAt        DateTime? @map("queued_at") @db.Timestamptz
+  /// The run being coded then, and its `owner/repo#12 run 1`; null when it couldn't be named.
+  waitedForRunId  String?   @map("waited_for_run_id") @db.Uuid
+  waitedFor       String?   @map("waited_for")
+  /// Approvals in front of it then.
+  ahead           Int?
+  /// The queued comment (two transactions, D13): its body with the marker, `PENDING_POST` or `POSTED`, its id.
+  queuedBody      String?   @map("queued_body")
+  queuedPostState String?   @map("queued_post_state")
+  queuedCommentId String?   @map("queued_comment_id")
+  /// When its job took the workspace and the issue.
+  startedAt       DateTime? @map("started_at") @db.Timestamptz
+  /// `42-run-2` in `WORKSPACE_WORKTREES_PATH`.
+  folder          String
+  /// `TARGET_BASE_BRANCH` and the fetched commit.
+  baseBranch      String?   @map("base_branch")
+  baseCommit      String?   @map("base_commit")
+  /// What each part of preparing took.
+  fetchMs         Int?      @map("fetch_ms")
+  worktreeMs      Int?      @map("worktree_ms")
+  setupMs         Int?      @map("setup_ms")
+  /// The env file was copied into the worktree.
+  envFile         Boolean   @default(false) @map("env_file")
+  /// As configured; the exit code (null = none ran, or the time ran out); the last 20 lines, blanked and scanned.
+  setupCommand    String?   @map("setup_command")
+  setupExitCode   Int?      @map("setup_exit_code")
+  setupOutput     String?   @map("setup_output")
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz
+  /// `ready`, `dirty`, `failed`, `dropped`, `ignored`, `closed` (WGW17).
+  outcome         String?
+  /// The stop's cause when there was one.
+  cause           String?
+  /// `removed`, `kept`, `none`.
+  worktree        String?
+
+  @@index([eventId])
+  @@index([taskId, createdAt])
+  @@index([runId])
+  @@map("workspace_jobs")
 }

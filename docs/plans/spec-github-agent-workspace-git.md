@@ -2,7 +2,7 @@
 
 > **Created:** 2026-11-29 · **Status:** draft 2026-11-29; fresh-context review 2026-11-29, its fixes with no choice
 > applied (see "Review"); WP1, WP2, WP32 (GitHub-visible, Questions 1–3) and WP3, WP33 (write-time, decisions 1–2)
-> confirmed one at a time the same day, all as recommended; approved 2026-11-29 (T1 adds the commit's SHA here).
+> confirmed one at a time the same day, all as recommended; approved 2026-11-29 (`eeacc8a`).
 >
 > **Why this file exists:** turns the approved spec `docs/specs/spec-github-agent-workspace-git.md` (spec 8,
 > `workspace-git`, approved 2026-11-29 in `bca7427`) into ordered, verifiable tasks (skill
@@ -90,6 +90,32 @@ change). Every assumption held:
 **GitHub half (T0):** what only GitHub answers: the token as an `AUTHORIZATION: basic` header through
 `GIT_CONFIG_COUNT` on a fetch and a push (WGW6), and the error texts the fetch's classifier needs (WP17).
 
+**Run 2026-11-29 (T0)**, with the developer's OK (git 2.50.1, Apple Git-155, Node 24; a throwaway script, one
+installation token for `Hugoer/sdd-agent-sandbox` minted as `getPushCredentials` does: GitHub gave `contents: write`,
+`metadata: read`, that one repository; never printed, revoked at the end with `DELETE /installation/token`; a fresh
+`git init` folder in the job's scratch space; every command with WGW5's `-c` list and WGW8's environment for the bot's
+git, the header in `GIT_CONFIG_COUNT/KEY_0/VALUE_0`). **GitHub accepts the header: WGW6 stands, no `GIT_ASKPASS`.**
+The sandbox and this repo are public.
+
+| Step | Result (git's words verbatim) |
+|---|---|
+| 1. `ls-remote <url> refs/heads/main`, the header | exit 0: `cee239d…  refs/heads/main` (a tab between) |
+| 2. the same, a wrong token in the header | exit 128: `fatal: could not read Username for 'https://github.com': terminal prompts disabled`. GitHub answers a bad header with 401 even on a public repo, and git, with no credential helper and no prompt, can't ask for another credential: the header is sent |
+| 3. `fetch --no-tags --no-write-fetch-head <url> +refs/heads/main:refs/sdd-agent/base/main`, the header | exit 0: `* [new branch]      main       -> refs/sdd-agent/base/main`; the ref = step 1's SHA; no `FETCH_HEAD`; the folder's only ref |
+| 4. `push --dry-run <url> <sha>:refs/heads/probe/spec8-20261129121020`, the header | exit 0: `* [new branch]      cee239d… -> probe/spec8-20261129121020`; then `ls-remote <url> 'refs/heads/probe/*'` lists nothing: nothing was created |
+| 4. the same push without any header | exit 128: `fatal: could not read Username for 'https://github.com': terminal prompts disabled` |
+| 5. a fetch of an unknown branch, the header | exit 128: `fatal: couldn't find remote ref refs/heads/sdd-agent-probe-missing-20261129121020` |
+| 5. a fetch of a repo the token can't see (a name that doesn't exist), the header | exit 128: `remote: Repository not found.` then `fatal: repository 'https://github.com/Hugoer/sdd-agent-probe-missing-20261129121020.git/' not found`. GitHub's troubleshooting page gives the same error for a repository you have no permission for (not tried: no private repo here) |
+| 5. a fetch with a wrong token in the header | exit 128: the same `could not read Username …` line as step 2 |
+| 6. `ps -axww -o pid=,command=` every ~10 ms while the fetch (10 listings) and the push (6) ran | the token and its base64 form in no listing; git's lines hold the URL only (`git -c … fetch --no-tags --no-write-fetch-head https://github.com/Hugoer/sdd-agent-sandbox.git +refs/heads/main:refs/sdd-agent/base/main`, `git-remote-https <url> <url>`). `ps -E` (environments) shows it, to this macOS account only (and root): accepted, that account can already read the bot's `.env` and App key |
+| 6. the folder's `.git/config` after every command | no `extraheader`, no token (its `[core]` lines only) |
+
+**For WP17's classifier (T4):** with the bot's settings, GitHub's refusal of a token reads `could not read Username
+for 'https://github.com': terminal prompts disabled`, never "Authentication failed" (git prints that only for a
+credential it asked for, and the bot gives git none to ask). The permanent texts: `couldn't find remote ref`,
+`Repository not found`, `could not read Username` (seen), and, not seen but kept for a refusal GitHub words another way,
+`returned error: 403`, `returned error: 404`, `Authentication failed`, `Invalid username or token`.
+
 **Fallbacks** (each decided before the code that needs it): the header refused → `GIT_ASKPASS` (a bot-owned script in
 `<WORKSPACE_WORKTREES_PATH>/.sdd-agent/` answering `x-access-token` and the token from one environment variable; the
 URL `https://x-access-token@github.com/…`), WGW6 amended in T1; a future git where `worktree remove` ignores the `-c`
@@ -122,7 +148,7 @@ and WP34–WP36 add code guards for rules the spec already states (the review's 
 | WP14 | No difference. | **Who guards which `workspace_jobs` write:** the hand-off and the preparation run inside the router's pass, so they assert the session lease (as every per-issue table); the job's end runs after the pass (the session lease is released by then), so it asserts the **workspace lease** (its holder ends its own job); the cancel hook's `dropped` rows run in the cancel's job (session lease). | "Owned tables" (`WorkspaceJob`'s guard) |
 | WP15 | No difference. | **The workspace lease row** is one `INSERT … ON CONFLICT (id) DO UPDATE … WHERE <free>` (WGW3's four "free" cases), so a truncated table (the test reset) needs no seeded row; renew and release match the holder. "Held by an event that isn't `PROCESSING`" counts only for a holder that is a `webhook_events` row (review): the smoke's holder, which isn't one, is free only once expired, so it blocks a coding job while it runs (it renews its own lease). | WGW3 (one line) |
 | WP16 | No difference. | **`WorkspaceError`** lives in `src/contracts/workspace-error.ts` (`stopCauseOf()` in `src/workflow` reads it; WorkflowModule never imports `src/workspace`), `extends StepConfigError` (permanent), with `code: 'workspace-fetch' \| 'workspace-folder' \| 'workspace-push' \| 'workspace-env-file'` (not `cause`: every `Error` has one) and a message safe to post. `workspace-env-file`: the commit that holds the env file (WG6), no stop until spec 9. | WGW26 (the class's place, the fourth code) |
-| WP17 | No difference. | **The git runner:** `execFile('git', ['-c', …WGW5, ...args], { cwd, env })`; clone commands with `--git-dir=<clone>/.git` (never the developer's working tree); WGW8's environment plus `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT=0`; the token only through `GIT_CONFIG_COUNT/KEY_0/VALUE_0`; the identity only on `commit`; time limits 10 min for fetch and push, 2 min for the rest; `maxBuffer` 64 MB; `GitError` (exit code, stderr, the args, never the environment). **The fetch's classifier:** "couldn't find remote ref", "Repository not found", "returned error: 403/404", "Authentication failed", "Invalid username or token" → permanent `workspace-fetch`; anything else (DNS, refused, timeouts, 5xx) → transient `ProviderError` (retried, then `provider-error`). T0 fixes the exact texts. | WGW26 (the classifier) |
+| WP17 | No difference. | **The git runner:** `execFile('git', ['-c', …WGW5, ...args], { cwd, env })`; clone commands with `--git-dir=<clone>/.git` (never the developer's working tree); WGW8's environment plus `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT=0`; the token only through `GIT_CONFIG_COUNT/KEY_0/VALUE_0`; the identity only on `commit`; time limits 10 min for fetch and push, 2 min for the rest; `maxBuffer` 64 MB; `GitError` (exit code, stderr, the args, never the environment). **The fetch's classifier:** "couldn't find remote ref", "Repository not found", "returned error: 403/404", "Authentication failed", "Invalid username or token" → permanent `workspace-fetch`; anything else (DNS, refused, timeouts, 5xx) → transient `ProviderError` (retried, then `provider-error`). T0 fixes the exact texts (done 2026-11-29: a refused token reads "could not read Username", added; "The git probe"). | WGW26 (the classifier) |
 | WP18 | No difference. | **The setup command runs with `spawn`** (`shell: false`, what `execFile` does underneath) so the output is read as a stream and only its tail kept: `execFile` buffers everything and kills the command past `maxBuffer`. It runs in its own process group, and every kill goes to the group (npm's own children too). 15 minutes, then `SIGTERM`, `SIGKILL` 10 s later; `abort()` does the same on a shutdown and the pass ends with an `InterruptedError`. **A signal the bot didn't send** (review: a `nest start --watch` reload sends `SIGTERM` to every child process of the app before the app itself; Ctrl+C sends `SIGINT`): `SIGTERM`, `SIGINT` or `SIGHUP` → an `InterruptedError` (put back, never `WS_SETUP_FAILED`); any other (`SIGKILL` from the system, a crash) → a transient error ("the setup command was stopped by `SIGKILL`, not by the bot"), so three in a row end in row 28's stop. | WGW9 ("run with `execFile`"), WGW27 |
 | WP19 | `WORKSPACE_ENV_FILE_NAME=apps/web/.env.local` is accepted; `.env test` is refused at startup. | Besides the spec's rules (relative, no `..`, not under `.git`): letters, digits, `.`, `_`, `-`, `/` only, so the bot's ignore line `/<name>` needs no escaping. | §5 / "Configuration" (one rule) |
 | WP20 | No difference. | **The bot's ignore file** is `<WORKSPACE_WORKTREES_PATH>/.sdd-agent-ignore`, written at startup with one line `/<WORKSPACE_ENV_FILE_NAME>` (anchored at the worktree's root); both guards (the ignore file, the commit check) use the configured name even when `WORKSPACE_ENV_FILE` is empty. | — |
@@ -141,6 +167,7 @@ and WP34–WP36 add code guards for rules the spec already states (the review's 
 | WP33 | Only with two app instances on one database (none in this setup). | **Confirmed 2026-11-29 (Write-time decision 2, review).** **Two instances on one database aren't supported**, said in the spec: instance B's startup reset takes instance A's live events (spec 5's reset already turns every `PROCESSING` row back, also A's normal ones), and with the lease's "held by the same event" rule both would code `42-run-2`. The edge case "the workspace lease keeps one coding job at a time" is replaced by that sentence; WGW14's "busy with another coding job" form stays for a holder that can't be named. *Alternative:* a token per pass on the lease, and a reset that sends a coding holder back only once its lease has expired: two instances then never code one run twice, but spec 5's reset still breaks normal events with two instances, so the support stays partial. | Edge cases ("Two app instances"), WGW3 |
 | WP34 | No difference. | **A setup command left running by a `kill -9`** (review: it keeps writing into its folder, and `npm` writes by absolute path, so into the folder the next pass creates again): while it runs, its process id and start time sit in `<WORKSPACE_WORKTREES_PATH>/.sdd-agent/<folder>.setup` (removed when it ends); before a pass touches the run's folder, a recorded command still alive with the same start time (`ps -o lstart=`, so a reused process id is never killed) gets its group killed (`SIGTERM`, `SIGKILL` 10 s later). | WGW10 (one line) |
 | WP35 | A final failure of the coding pass (or any pass) takes `bot: working` off at once, even when another event of the issue is waiting for the lease. | The sign comes off inside the lease, right after T10's stop (review: the failure hook claims the lease again and can lose it to the waiting event, leaving the label for that event's pending removal). The hook keeps doing it when it can (it's idempotent). | WGW25 (the sign) |
+| WP37 | No difference (a developer's global git attributes never reach the bot's git). | **Confirmed 2026-11-29 by Hugo (before T4).** Found while building T2: with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, git still reads `~/.config/git/attributes` and `~/.config/git/ignore` (defaults, not settings; checked with a fake `HOME` on git 2.50.1: a global `secret.txt` ignore line and `* eol=crlf` both applied). The bot's `-c core.excludesFile` already replaces the ignore file; the runner adds **`-c core.attributesFile=/dev/null`**, and T4's integration test puts a global attributes file in the test `HOME`. *Alternatives:* a bot-owned empty `HOME` for the bot's git (hides every file under `~`, but changes WGW8); accept global attributes. | WGW5 (one more `-c`) |
 | WP36 | No difference (your own worktrees, if you have any, are never pruned). | **No `git worktree prune`** (review: it also drops your own worktree entries whose folder is missing, e.g. on a disk that isn't mounted): when the run's own folder is missing but still registered (`prunable` in `worktree list --porcelain`), `git worktree remove <that folder>` clears only that entry (checked 2026-11-29 on git 2.50.1: exit 0, your other prunable entry still registered). | WGW10 ("`git worktree prune` runs first"), "Git as the bot" |
 
 **Fixes to the spec with no choice (applied in T1, each marked "2026-11-29, plan"):**
@@ -239,7 +266,8 @@ named; a task isn't done until its rows pass.
 
 ### Phase 0: Before any code
 
-- [ ] **Task 0: The GitHub half of the git probe (throwaway; your OK for the App token and one dry-run push)**
+- [x] **Task 0: The GitHub half of the git probe (throwaway; your OK for the App token and one dry-run push)** (done
+  2026-11-29: GitHub accepts the header, WGW6 stands; the texts in "The git probe")
 
 **Description:** A throwaway script in `node_modules/.cache/sdd-agent-logs/probe/` (inside the repo so `octokit`
 resolves; gitignored), run with `node --env-file=.env`: it mints an installation token for `TARGET_REPO` the way spec
@@ -255,13 +283,15 @@ scratch space runs, with the header in `GIT_CONFIG_COUNT/KEY_0/VALUE_0` and `GIT
    `extraheader`.
 
 **Acceptance criteria:**
-- [ ] 1–6 as above, written into "The git probe" (the texts verbatim, the token never).
-- [ ] Any refusal in 1, 3 or 4 → the fallback (`GIT_ASKPASS`) is chosen and T1 amends WGW6 before T4.
+- [x] 1–6 as above, written into "The git probe" (the texts verbatim, the token never).
+- [x] Any refusal in 1, 3 or 4 → the fallback (`GIT_ASKPASS`) is chosen and T1 amends WGW6 before T4. (No refusal: no
+  fallback.)
 
 **Verification:** the script's output. **Dependencies:** this plan's approval. **Files:** none in the repo.
 **Scope:** XS.
 
-- [ ] **Task 1: This plan's fixes in the spec and the overview; the issue for A4**
+- [x] **Task 1: This plan's fixes in the spec and the overview; the issue for A4** (done 2026-11-29: A4 is sandbox
+  #90, run 1 stopped at `workspace` on its Plan's `/approve`)
 
 **Description:** Write "Fixes to the spec with no choice" and the confirmed WP1–WP3 lines into the spec (and the
 overview where it repeats them: §3's row notes, §6's `WebhookEvent`), each marked "2026-11-29, plan", and a status note
@@ -270,15 +300,16 @@ stopped at `workspace` (`step-not-built`) with today's code; if none is left, I 
 (your OK for `gh`: a `code-only` issue, "Ready to code", `/approve`).
 
 **Acceptance criteria:**
-- [ ] Every fix is in the spec, each marked "2026-11-29, plan"; the spec's status line names this plan.
-- [ ] A4's issue is named in Checkpoint 4 (number, run, stop).
+- [x] Every fix is in the spec, each marked "2026-11-29, plan"; the spec's status line names this plan.
+- [x] A4's issue is named in Checkpoint 4 (number, run, stop).
 
 **Verification:** `git diff docs/specs` shows only those lines. **Dependencies:** T0. **Files:** the spec, the
 overview. **Scope:** XS.
 
 ### Phase 1: Settings, tables, the git runner (nothing changes on GitHub)
 
-- [ ] **Task 2: The configuration and the test fixture**
+- [x] **Task 2: The configuration and the test fixture** (done 2026-11-29: the six variables; the git fixture under
+  the system temp folder, `sdd-agent-test-workspace/`)
 
 **Description:** The six variables of the spec's "Configuration" in `src/config/env.schema.ts` (Zod: absolute paths;
 `WORKSPACE_SETUP_COMMAND` without `;`, `|`, `&`, `<`, `>`, `$`, `` ` ``, quotes or newlines; `WORKSPACE_LEASE_SECONDS`
@@ -289,16 +320,17 @@ names it. **Before this task you add the two required lines to
 your `.env`** (table at the top).
 
 **Acceptance criteria:**
-- [ ] The spec's examples are accepted (`npm ci`, `.env`, `apps/web/.env.local`, an empty env file); each invalid
+- [x] The spec's examples are accepted (`npm ci`, `.env`, `apps/web/.env.local`, an empty env file); each invalid
   value is refused with its variable named and its value never shown (a relative path, `npm ci && echo hi`, `../x`,
   `.git/x`, `.env test`, `59`).
-- [ ] The rows of "Configuration" above pass; after `global-setup` the clone, the bare remote (with one commit on
+- [x] The rows of "Configuration" above pass; after `global-setup` the clone, the bare remote (with one commit on
   `main`) and the worktrees folder exist.
 
 **Verification:** `npx vitest run src/config`; the four commands. **Dependencies:** T1. **Files:**
 `src/config/env.schema.ts` (+ spec), `.env.example`, `test/test-env.ts`, `test/global-setup.ts`. **Scope:** S.
 
-- [ ] **Task 3: The migration**
+- [x] **Task 3: The migration** (done 2026-11-29: `20261129132341_workspace_git`; Claude migrated the dev database
+  with `prisma migrate deploy` (Hugo's choice) and restarted `npm run dev`)
 
 **Description:** One migration (`prisma/migrations/<ts>_workspace_git/`): the enum value `WAITING_WORKSPACE`;
 `webhook_events.parked_at` (WP3) and the claim index `(status, parked_at, available_at, received_at)`; `workspace`
@@ -309,15 +341,17 @@ your `.env`** (table at the top).
 a job row's defaults.
 
 **Acceptance criteria:**
-- [ ] `npm run db:migrate` applies it on the dev database; `npx prisma migrate status` is clean on both databases.
-- [ ] Nothing in `src` writes the new value or tables yet; every existing suite is green.
+- [x] `npm run db:migrate` applies it on the dev database; `npx prisma migrate status` is clean on both databases.
+- [x] Nothing in `src` writes the new value or tables yet; every existing suite is green.
 
 **Verification:** `npx vitest run -c vitest.integration.config.ts test/workspace-tables.integration.spec.ts`; the four
 commands. **Dependencies:** T2. **Files:** `prisma/schema.prisma`, the migration, `test/db.ts`,
 `test/fixtures/github/payloads.ts`, `test/workspace-tables.integration.spec.ts` (new). **Scope:** S. **`npm run dev` stopped from this task's start until
 your `npm run db:migrate` at its end.**
 
-- [ ] **Task 4: The git runner, the names and the env file (no caller yet)**
+- [x] **Task 4: The git runner, the names and the env file (no caller yet)** (done 2026-11-29: WP37's
+  `core.attributesFile`; the worktree commands are an allowlist, stricter than WP31's list; each isolation test fails
+  when its setting is removed)
 
 **Description:** `src/contracts/workspace-error.ts` (WP16). `src/workspace/command-env.ts` (WGW8's two environments,
 built from an allowlist, never from a copy of `process.env`). `src/workspace/git-runner.ts` (WP17: WGW5's `-c` list,
@@ -328,13 +362,13 @@ of 8 characters or more blanked as `[REDACTED: env NAME]`, longest first, every 
 copy, WP29).
 
 **Acceptance criteria:**
-- [ ] Unit: no variable of the bot's process reaches a command (a canary `GOOGLE_API_KEY` and `DATABASE_URL` in
+- [x] Unit: no variable of the bot's process reaches a command (a canary `GOOGLE_API_KEY` and `DATABASE_URL` in
   `process.env`); the token is never in `args` and appears only in `GIT_CONFIG_VALUE_0` as `basic
   base64(x-access-token:<token>)`; `SSH_AUTH_SOCK` only in the setup command's environment; the slugs (accents
   dropped, emoji only → `agent/42-run-2`, cut at the last hyphen before 40, `a..b`); the blanking (7 characters kept,
   every occurrence, the longest first); the classifier on T0's texts; each call WP31 forbids is refused before git
   runs.
-- [ ] Integration (the fixture, a test `HOME` with a global config setting `commit.gpgsign=true`, a credential helper
+- [x] Integration (the fixture, a test `HOME` with a global config setting `commit.gpgsign=true`, a credential helper
   that writes a marker file, and a failing hook in the clone): the bot's commit succeeds, unsigned, as the bot; no hook
   ran; the helper was never asked; a fetch to the hidden ref leaves no `FETCH_HEAD` and the clone's `origin/*` as they
   were; a missing ref (the local bare remote) → permanent `workspace-fetch`; `https://127.0.0.1:9/x.git` → transient.
@@ -345,8 +379,8 @@ copy, WP29).
 
 ### Checkpoint 1: after T2–T4
 
-- [ ] The four commands green; the dev database migrated (T3).
-- [ ] Your `npm run dev` starts and behaves as before (nothing calls the new code). No sandbox row.
+- [x] The four commands green; the dev database migrated (T3).
+- [x] Your `npm run dev` starts and behaves as before (nothing calls the new code). No sandbox row.
 - [ ] You review and commit.
 
 ### Phase 2: The bot's git, proven on the sandbox
@@ -682,7 +716,9 @@ four suites. **Scope:** M (mechanical).
   4. **A3:** `#B` (`grill: skip`, `workflow: spec-code`) → Spec v1 (one model call) → `/approve` → `ready-for-dev`, the
      job; while `npm ci` runs I read `git -C <folder> rev-parse HEAD` = the log's "fetched main at …" = the row's
      `base_commit`; then the `code` stop.
-  5. **A4:** T1's issue: `/retry` → the job, then the `code` stop.
+  5. **A4:** T1's issue, sandbox #90 ("Add a `--dry-run` flag to the seed script", `workflow: full-sdd` + `grill:
+     skip`): run 1 stopped at `workspace` (`step-not-built`, retryable) on the Plan's `/approve` of 2026-11-26 23:39,
+     status before the stop `ready-for-dev`; `/retry` → the job, then the `code` stop.
   6. **C1:** restart with `WORKSPACE_SETUP_COMMAND=false` → `/retry` on `#A` → "… the setup command `false` failed
      (exit code 1) … (no output)", the `/retry` and restart lines, `workspace-setup`; `A-run-1` removed. Restart with
      `npm ci`, `/retry` → the `code` stop.

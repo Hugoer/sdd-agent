@@ -21,6 +21,8 @@ const valid = {
   GITHUB_APP_PRIVATE_KEY_PATH: pemPath,
   TARGET_REPO: 'Hugoer/sdd-agent-sandbox',
   GOOGLE_API_KEY: 'test-google-key',
+  WORKSPACE_REPO_PATH: '/Users/you/Projects/sdd-agent-sandbox',
+  WORKSPACE_WORKTREES_PATH: '/Users/you/Projects/sdd-agent-worktrees',
 };
 
 const TRACING_SWITCHES = [
@@ -54,6 +56,122 @@ describe('validateEnv', () => {
       SKILL_DISCOVERY_MAX_LOADS: 10,
       SKILL_DISCOVERY_MAX_BYTES: 204800,
       APPROVAL_LARGE_CHANGE_FILES: 15,
+      WORKSPACE_SETUP_COMMAND: '',
+      WORKSPACE_LEASE_SECONDS: 300,
+      WORKSPACE_ENV_FILE: '',
+      WORKSPACE_ENV_FILE_NAME: '.env',
+    });
+  });
+
+  describe('spec 8: the workspace settings', () => {
+    it.each([
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci', 'npm ci'],
+      [
+        'WORKSPACE_SETUP_COMMAND',
+        'npm ci --registry https://registry.invalid',
+        'npm ci --registry https://registry.invalid',
+      ],
+      ['WORKSPACE_SETUP_COMMAND', '', ''],
+      ['WORKSPACE_LEASE_SECONDS', '60', 60],
+      ['WORKSPACE_LEASE_SECONDS', '3600', 3600],
+      ['WORKSPACE_ENV_FILE', '', ''],
+      [
+        'WORKSPACE_ENV_FILE',
+        '/Users/you/.config/sdd-agent/sdd-agent-sandbox.env',
+        '/Users/you/.config/sdd-agent/sdd-agent-sandbox.env',
+      ],
+      ['WORKSPACE_ENV_FILE_NAME', '.env', '.env'],
+      ['WORKSPACE_ENV_FILE_NAME', '.env.test', '.env.test'],
+      ['WORKSPACE_ENV_FILE_NAME', 'apps/web/.env.local', 'apps/web/.env.local'],
+      ['WORKSPACE_ENV_FILE_NAME', '.github/x.env', '.github/x.env'],
+    ])('accepts %s=%s', (name, value, expected) => {
+      expect(validateEnv({ ...valid, [name]: value })).toMatchObject({
+        [name]: expected,
+      });
+    });
+
+    it.each([
+      [
+        'WORKSPACE_REPO_PATH',
+        'Projects/sdd-agent-sandbox',
+        'must be an absolute path',
+      ],
+      [
+        'WORKSPACE_REPO_PATH',
+        '~/Projects/sdd-agent-sandbox',
+        'must be an absolute path',
+      ],
+      [
+        'WORKSPACE_WORKTREES_PATH',
+        'sdd-agent-worktrees',
+        'must be an absolute path',
+      ],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci && echo hi', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci; rm x', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci | cat', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci > out.txt', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci < in.txt', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'echo $HOME', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'echo `id`', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', "npm run 'build'", 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm run "build"', 'no shell operator'],
+      ['WORKSPACE_SETUP_COMMAND', 'npm ci\nnpm test', 'no shell operator'],
+      ['WORKSPACE_LEASE_SECONDS', '59', 'must be an integer of at least 60'],
+      ['WORKSPACE_LEASE_SECONDS', 'abc', 'must be an integer of at least 60'],
+      ['WORKSPACE_LEASE_SECONDS', '60.5', 'must be an integer of at least 60'],
+      [
+        'WORKSPACE_ENV_FILE',
+        'sdd-agent-sandbox.env',
+        'must be empty or an absolute path',
+      ],
+      ['WORKSPACE_ENV_FILE_NAME', '../x', 'no ".."'],
+      ['WORKSPACE_ENV_FILE_NAME', 'apps/../../x', 'no ".."'],
+      ['WORKSPACE_ENV_FILE_NAME', '.git/x', 'not under .git'],
+      [
+        'WORKSPACE_ENV_FILE_NAME',
+        'sub/.git/hooks/pre-commit',
+        'not under .git',
+      ],
+      ['WORKSPACE_ENV_FILE_NAME', '.GIT/config', 'not under .git'],
+      ['WORKSPACE_ENV_FILE_NAME', '.git', 'not under .git'],
+      ['WORKSPACE_ENV_FILE_NAME', '.env test', 'letters, digits'],
+      ['WORKSPACE_ENV_FILE_NAME', '/etc/x.env', 'must be a relative file path'],
+      ['WORKSPACE_ENV_FILE_NAME', 'apps//.env', 'must be a relative file path'],
+      ['WORKSPACE_ENV_FILE_NAME', 'apps/', 'must be a relative file path'],
+      ['WORKSPACE_ENV_FILE_NAME', './.env', 'must be a relative file path'],
+      ['WORKSPACE_ENV_FILE_NAME', '.env*', 'must be a relative file path'],
+    ])(
+      'refuses %s=%j naming the variable and the rule',
+      (name, value, rule) => {
+        const message = errorOf({ ...valid, [name]: value });
+        expect(message).toContain(`- ${name}: `);
+        expect(message).toContain(rule);
+      },
+    );
+
+    it('never prints a workspace value', () => {
+      const message = errorOf({
+        ...valid,
+        WORKSPACE_REPO_PATH: 'leaky-clone',
+        WORKSPACE_WORKTREES_PATH: 'leaky-worktrees',
+        WORKSPACE_SETUP_COMMAND: 'npm ci && echo leaky',
+        WORKSPACE_LEASE_SECONDS: '59',
+        WORKSPACE_ENV_FILE: 'leaky.env',
+        WORKSPACE_ENV_FILE_NAME: '../leaky',
+      });
+      for (const name of [
+        'WORKSPACE_REPO_PATH',
+        'WORKSPACE_WORKTREES_PATH',
+        'WORKSPACE_SETUP_COMMAND',
+        'WORKSPACE_LEASE_SECONDS',
+        'WORKSPACE_ENV_FILE',
+        'WORKSPACE_ENV_FILE_NAME',
+      ]) {
+        expect(message).toContain(`- ${name}: `);
+      }
+      for (const value of ['leaky', '59']) {
+        expect(message).not.toContain(value);
+      }
     });
   });
 

@@ -6,7 +6,10 @@
 > "2026-11-27, review" (WGW3, WGW2, row 37, row 39, WGW25–WGW27, the `WS_DIRTY` body, three matrix rows); its two
 > choices are interviewed: WG12 and WG13 (2026-11-28, confirmed). Write-time interview (2026-11-29): WGW9 changed (the
 > setup command's last lines are posted, with `WS_SETUP_FAILED`, new row 41), WGW13 confirmed; the other WGW decisions
-> follow from rules already settled and are reviewed with this spec.
+> follow from rules already settled and are reviewed with this spec. 2026-11-29, plan: built from
+> `docs/plans/spec-github-agent-workspace-git.md` (approved 2026-11-29, `eeacc8a`); its fixes with no choice and its
+> confirmed WP1–WP3, WP32, WP33 are written in below, each marked "2026-11-29, plan". Its git probe (GitHub half, T0)
+> confirmed WGW6: GitHub accepts the token as the `extraheader`.
 >
 > **Repos:** bot [`Hugoer/sdd-agent`](https://github.com/Hugoer/sdd-agent) (this repo) · target
 > [`Hugoer/sdd-agent-sandbox`](https://github.com/Hugoer/sdd-agent-sandbox)
@@ -242,15 +245,43 @@ right after its worktree was prepared (and then removed).
   - The queued comment is posted only when the approval has to wait: another job holds the workspace, or older
     approvals wait.
 - **WGW2 Approval order.** The coding worker takes the waiting event with the oldest `received_at` (the `/approve`'s
-    arrival) whose `available_at` has passed, as the normal worker does with `PENDING` events. A `/retry` re-queues
-    the same `/approve`, so it comes first again by that time. An event in a short wait (5 s for a busy issue, 5–30 s
-    before a retry) may be passed by the next one (2026-11-27, review: "keeps its place" contradicted the rule).
+    arrival) ~~whose `available_at` has passed, as the normal worker does with `PENDING` events~~ (2026-11-29, plan
+    WP32, confirmed: that isn't parked, WG12). A `/retry` re-queues the same `/approve`, so it comes first again by
+    that time. ~~An event in a short wait (5 s for a busy issue, 5–30 s before a retry) may be passed by the next one
+    (2026-11-27, review: "keeps its place" contradicted the rule).~~ 2026-11-29, plan (WP32, confirmed): an event in a
+    short wait (5 s for a busy issue, 5–30 s before a retry) keeps its place: the coding worker waits for it instead of
+    taking a younger one, which waits ≤ 30 s more and still gets its queued comment (one ahead). Passed, the older one
+    would wait a whole job with no comment (the comment is posted only at a hand-off). The queue table's "keeping its
+    place" stands.
 - **WGW3 The workspace lease belongs to the coding worker's pass.**
   - One row (`workspace`): the event holding it, its task, when it was taken, when it expires
     (`WORKSPACE_LEASE_SECONDS`, 300; renewed every third of it while the pass runs). The coding worker claims it with
     one atomic update before processing the event, and releases it when the pass ends, whatever happened.
+    2026-11-29, plan (WP11): claim, then take: the coding worker first turns the event `PROCESSING` with a guarded
+    update, then claims the lease for it; a refusal puts the event back unchanged (the attempt taken back) and ends
+    the drain. So a live job's holder is always a `PROCESSING` event, and the rule below can't free a lease between a
+    take and its claim. (WP15) The claim is one `INSERT … ON CONFLICT (id) DO UPDATE … WHERE <free>`, so no row is
+    seeded; renew and release match the holder.
   - It is free when empty, expired, held by the same event (a retried pass), or held by an event that isn't
-    `PROCESSING` (after a `kill -9`, the startup reset made that event `PENDING`; spec 13's `claimIdle` rule).
+    `PROCESSING` (after a `kill -9`, ~~the startup reset made that event `PENDING`~~ 2026-11-29, plan WP1: the
+    startup reset put that event back in the queue; spec 13's `claimIdle` rule). 2026-11-29, plan (WP15): "an event
+    that isn't `PROCESSING`" counts only for a holder that is a `webhook_events` row: the smoke's holder isn't one, so
+    it is free only once expired (the smoke renews its own lease, so a coding job waits while it runs).
+  - 2026-11-29, plan (WP1, confirmed): a coding job's approval goes **straight back to the coding queue**. A shutdown
+    puts its own event back (`WAITING_WORKSPACE`, the attempt taken back, WGW27); after a `kill -9`, the startup reset
+    puts the workspace lease's holder back as `WAITING_WORKSPACE` when it is still `PROCESSING` (a crash after its
+    final status leaves it as it is), and every other `PROCESSING` event becomes `PENDING` as before. At its turn the
+    queue's rows apply: an issue closed meanwhile gets WGW13's retryable stop, and reopen + `/retry` continues.
+    (Rejected: back as `PENDING` to the normal worker, which answers a closed issue's `/approve` with spec 5's "Reopen
+    the issue, then comment `/approve` again", and the new `/approve` then gets "already approved": a dead end.)
+  - 2026-11-29, plan (WP2, confirmed): the turn **keeps the access the approval had when it was handed off**: the
+    coding worker's pass reads the event's input again from its stored payload (intake's payload rules, no
+    `getAccessLevel` call), then the router as for any event. A GitHub failure after that point is row 28's retryable
+    stop with its comment. (Rejected: intake again, so a sender who lost Write meanwhile gets spec 2's "only Approvers
+    can approve" after the queued comment told them it counts, and a GitHub outage at the turn ends the event `FAILED`
+    with no stop, IA9.)
+  - 2026-11-29, plan (WP33, confirmed): two app instances on one database aren't supported (edge cases): the second
+    one's startup reset would take the first one's live events, and both could code one run.
   - ~~The handler acts on it: run by the normal worker, the event doesn't hold the lease → hand-off; run by the coding
     worker, the event holds it → prepare.~~ (2026-11-27, review: after a crash the startup reset makes the job's event
     `PENDING`, the normal worker takes it, and the lease row still names that event, so the normal worker would
@@ -267,7 +298,10 @@ right after its worktree was prepared (and then removed).
     `user.*`, no credential helper such as macOS's `osxkeychain`, no signing, no `url.*.insteadOf`), `GIT_TERMINAL_PROMPT=0`;
     and, per command, `-c core.hooksPath=/dev/null` (no hooks), `-c credential.helper=` (none),
     `-c commit.gpgsign=false`, `-c core.fsmonitor=false`, `-c gc.auto=0`, `-c maintenance.auto=false`,
-    `-c core.excludesFile=<the bot's ignore file>` (WG6).
+    `-c core.excludesFile=<the bot's ignore file>` (WG6). 2026-11-29, plan (WP37, confirmed): and
+    `-c core.attributesFile=/dev/null`. Git reads `~/.config/git/attributes` (and `~/.config/git/ignore`) by default
+    even with no global config file, so a developer's global attributes (`* eol=crlf`, a filter or diff driver name)
+    would reach the bot's checkout, status and commits; the ignore file is already replaced by the bot's.
   - The clone's own settings still apply (a worktree shares them), so startup refuses a clone whose settings would
     reroute the bot's fetch or push (2026-11-28, WG13: `url.*.insteadOf` and `url.*.pushInsteadOf` for
     `https://github.com/`, `http.*.extraheader`, `http.sslVerify`): they could send it elsewhere, or with the
@@ -279,7 +313,9 @@ right after its worktree was prepared (and then removed).
     target repo only, `contents: write`) and passes `http.https://github.com/.extraheader=AUTHORIZATION: basic
     <base64(x-access-token:<token>)>` through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0` / `GIT_CONFIG_VALUE_0`, never as
     an argument (other accounts on the Mac can see arguments in `ps`), never in `.git/config`, the database or the log.
-    The smoke confirms GitHub accepts that form (WG7).
+    The smoke confirms GitHub accepts that form (WG7). 2026-11-29, plan: the plan's git probe confirmed it first (an
+    `ls-remote`, a fetch and a `push --dry-run`; a wrong token in the header is refused, so the header is what GitHub
+    reads); the token was in no `ps` argument listing and in no `.git/config`.
 - **WGW7 Every push is guarded in the push function.** Only `agent/*` and `smoke/*` branches, never the base branch,
   never forced (no `+`, no `--force`), and the change (`git diff <base>...<branch>`, the added lines) is scanned first
   with spec 4's scanner plus the env file's values: a find refuses the push with the kinds found, never the value
@@ -290,8 +326,16 @@ right after its worktree was prepared (and then removed).
   holds the bot's `.env` (the Google key, the database, the App key's path). The bot's own git commands get the same
   without `SSH_AUTH_SOCK`, plus WGW5's and WGW6's variables.
 - **WGW9 The setup command.**
-  - `WORKSPACE_SETUP_COMMAND` is split on spaces into a program and its arguments, run with `execFile` (no shell),
-    in the run's worktree, with WGW8's environment, for at most 15 minutes (a constant). Empty = nothing runs.
+  - `WORKSPACE_SETUP_COMMAND` is split on spaces into a program and its arguments, run with ~~`execFile`~~ `spawn`
+    (no shell), in the run's worktree, with WGW8's environment, for at most 15 minutes (a constant). Empty = nothing
+    runs.
+    2026-11-29, plan (WP18): `spawn` (`shell: false`, what `execFile` does underneath) reads the output as a stream and
+    keeps only its tail (`execFile` buffers everything and kills the command past `maxBuffer`). The command runs in
+    its own process group, and every kill goes to the group (npm's own children too): at 15 minutes `SIGTERM`, then
+    `SIGKILL` 10 s later. A signal the bot didn't send: `SIGTERM`, `SIGINT` or `SIGHUP` (a `nest start --watch` reload
+    signals every child of the app before the app, Ctrl+C) interrupts the pass (an `InterruptedError`: back in the
+    queue, never `WS_SETUP_FAILED`); any other (`SIGKILL` from the system) is a transient error ("the setup command was
+    stopped by `SIGKILL`, not by the bot"), so three in a row end in row 28's stop.
   - It fails (exit code ≠ 0, or the time is up) → the outcome `WS_SETUP_FAILED` (new row 41): the run stops, retryable
     (`workspace-setup`), with one comment that shows the command's last 20 lines. ~~The output is not posted on
     GitHub~~ (2026-11-29, write-time interview: the developer chose to post it, option B; my draft kept it in the log
@@ -324,7 +368,14 @@ right after its worktree was prepared (and then removed).
   (a clean end removes it). Uncommitted changes → `WS_DIRTY` (WG3). Clean → removed and created again from a fresh
   fetch, so a retried job starts from today's `main` (a branch the old one had is kept: refs aren't in the folder).
   A folder of that name that isn't one of the clone's worktrees → stop at `workspace`, retryable
-  (`workspace-folder`): "move it away, then `/retry`". `git worktree prune` runs first (folders a person deleted).
+  (`workspace-folder`): "move it away, then `/retry`". ~~`git worktree prune` runs first (folders a person deleted).~~
+  2026-11-29, plan (WP36): no `git worktree prune`, which also drops the developer's own worktree entries whose folder
+  is missing (a disk that isn't mounted): when the run's own folder is missing but still registered (`prunable` in
+  `git worktree list --porcelain`), `git worktree remove <that folder>` clears only that entry (checked on git
+  2.50.1). (WP34) A setup command left running by a `kill -9` keeps writing into the folder (npm writes by absolute
+  path): while it runs, its process id and start time sit in `<WORKSPACE_WORKTREES_PATH>/.sdd-agent/<folder>.setup`
+  (removed when it ends); before a pass touches the run's folder, a recorded command still alive with the same start
+  time gets its group killed (`SIGTERM`, `SIGKILL` 10 s later), so a reused process id is never killed.
 - **WGW11 Until spec 9, the run stops at `code`; its `/retry` goes back to the workspace.**
   - `WS_CLAIMED` → `executing` → the `code` call → spec 5's `step-not-built` stop: "⚠️ Run 2 stopped at step `code`:
     this version of the bot has no `code` step yet. (`step-not-built`)". The pass ends: the worktree is clean, so it
@@ -345,6 +396,12 @@ right after its worktree was prepared (and then removed).
   job rows `dropped` and adds one line to the run-ended comment: "Its approval was waiting for the workspace and no
   longer counts." (the same line when the hook is asked again, plan Q1). Nothing else is posted. Each table is written
   by its owner (overview §6).
+  - 2026-11-29, plan (WP25): which rows: the run's open rows whose event is `IGNORED` (`run-ended`), dropped by this
+    cancel, or that never took the workspace (`started_at` null: a hand-off whose event failed). A row a coding pass is
+    finishing has `started_at` set and an event that isn't `IGNORED` (`run-ended`). A pass that ended before its
+    handler ran (a wait, a park, rows 38 and 39, stale) also has `started_at` null, so the hook and that pass's end may
+    both end the same row: the second write changes nothing (WGW17). The hook runs no git: a folder of the run left by
+    a crashed pass is recorded `kept` (a person's to remove, listed at startup), else `none`.
   - 2026-11-27, review: an event the coding worker took just before the cancel isn't `WAITING_WORKSPACE` any more, so
     the drop misses it; its pass then finds no current run and spec 7 would answer "has nothing to approve: this
     issue has no run", a second answer. New row 39: at its turn (`workspaceTurn`), an approval whose issue has no
@@ -357,13 +414,27 @@ right after its worktree was prepared (and then removed).
     reopening, a new `/approve` would get "already approved": a dead end. Instead: "⚠️ Run 2 stopped at step
     `workspace`: this issue was closed while its approval waited for the workspace. Reopen it first. (`issue-closed`)"
     with spec 5's `/retry` and restart lines. `/retry` on a closed issue already gets spec 5's "reopen first" reply.
+  - 2026-11-29, plan: an `/approve` on a closed issue in the normal worker keeps spec 5's reply (RL19); with WGW3's
+    WP1 a coding job's approval never comes back that way.
 - **WGW14 The queued comment's other forms.** None ahead: "… is coding #1 now. This issue's code starts right after
-  it, so there's nothing to do." The holder can't be named (another app instance on the same database, or a job
-  that crashed): "… is busy with another coding job". After a `/retry` (the re-queued `/approve`): "⏳ Run 2 continues
-  after the bot's current coding job (#1) …", without "Your `/approve` counts". One comment per queue entry (marker
-  per job row), posted with the two-transaction pattern (D13). 2026-11-27, review: "ahead" counts the waiting events
+  it, so there's nothing to do." The holder can't be named (~~another app instance on the same database,~~ 2026-11-29,
+  plan WP33: not supported; the smoke, or a job that crashed): "… is busy with another coding job". After a `/retry`
+  (the re-queued `/approve`): "⏳ Run 2 continues after the bot's current coding job (#1) …", without "Your
+  `/approve` counts". One comment per queue entry (marker per job row), posted with the two-transaction pattern (D13). 2026-11-27, review: "ahead" counts the waiting events
   received before it, whatever their `available_at`; a queue entry gets its comment the first time it has to wait,
   also when that is on its way back after a crash (it had none before), never a second one.
+  - 2026-11-29, plan (WP4): two more forms. No job running yet, N ahead (the second between a hand-off and the coding
+    worker's claim): "⏳ [Your `/approve`](…) counts. The bot codes one issue at a time; 1 approval is ahead of this
+    one. This issue's code starts by itself, so there's nothing to do." After a `/retry` ("Run 2 continues after …",
+    no link): the holder not named, "… the bot's current coding job"; no job yet, "… the approvals ahead of it"; each
+    ends like the first forms. The `/retry` forms are used when the event already has an ended job row (WP28). The
+    marker is `<!-- sdd-agent:workspace-queued:<job id> -->`; plain text instead of the link when the event has none
+    (spec 2's signed test requests).
+  - 2026-11-29, plan (WP24): "ahead" skips parked approvals (WG12). The approval has to wait when another event holds
+    the workspace (its event `PROCESSING`, the lease not expired), or another event has an open job row and is
+    `PROCESSING` (a coding pass between its claim and its take holds nothing yet), or one is ahead. The holder named
+    is the lease's, else that `PROCESSING` row's run, and never this event itself (a `/retry` landing while the coding
+    worker still ends the same `/approve`'s pass must not get "is coding #A now" on #A).
 - **WGW15 Startup checks** (the app refuses to start with one message naming the setting; nothing is created before
   the checks pass, except the worktrees folder):
   - git 2.32 or newer (the first that lets the bot turn off global settings, WGW5);
@@ -372,9 +443,19 @@ right after its worktree was prepared (and then removed).
     its own `.git/config` (WGW5);
   - `WORKSPACE_WORKTREES_PATH`: absolute, outside the clone and outside any git working tree; created when missing;
   - `WORKSPACE_ENV_FILE`: when set, absolute, a readable file outside the clone and the worktrees folder;
-    `WORKSPACE_ENV_FILE_NAME`: a relative path, no `..`, not under `.git`;
+    `WORKSPACE_ENV_FILE_NAME`: a relative path, no `..`, not under `.git`; 2026-11-29, plan (WP19): letters, digits,
+    `.`, `_`, `-` and `/` only, so the bot's ignore line `/<name>` needs no escaping (`apps/web/.env.local` is
+    accepted, `.env test` refused);
   - `WORKSPACE_SETUP_COMMAND`: no shell operator (`;`, `|`, `&`, `<`, `>`, `$`, `` ` ``, quotes, newlines);
   - then one line: the git version, the clone and its repo, the worktrees folder, the kept worktrees by name.
+  - 2026-11-29, plan (WP22): the exact rules. A `WorkspaceStartupError`, caught in `main.ts` like
+    `GitHubStartupError` (one line, exit 1). Every "outside" and "inside" check compares real paths (`/var` is
+    `/private/var` on macOS). The rerouting check reads the clone's settings with the bot's isolation (includes
+    followed) and refuses a `url.<x>.insteadOf` or `url.<x>.pushInsteadOf` whose value is a prefix of the push URL
+    `https://github.com/<TARGET_REPO>.git`, any `http.extraheader` (scoped to `https://github.com…` or unscoped), and
+    `http.sslVerify` false for it. The checks that need no git and no file (absolute paths, the setup command, the
+    lease seconds, the env file's name) are the configuration schema's (`src/config/env.schema.ts`), the others run at
+    startup.
 - **WGW16 Names.** The run's folder is `<issue>-run-<n>` (`42-run-2`) in `WORKSPACE_WORKTREES_PATH`. The slug (WG9):
   Unicode decomposition with the accent marks dropped, every run of other characters → one hyphen, no leading or
   trailing hyphen, cut at the last hyphen before 40 characters (or at 40), checked with `git check-ref-format
@@ -383,6 +464,15 @@ right after its worktree was prepared (and then removed).
   its open row (no second queued comment); a `/retry` makes a new row. Outcomes: `ready` (handed to the Coder),
   `dirty`, `failed` (with the cause), `dropped` (its run ended while it waited), `ignored` (stale), `closed`; spec 9
   adds its own.
+  - 2026-11-29, plan (WP1): a crashed pass's event comes back straight to the coding queue (WGW3). (WP13) Which row a
+    hand-off uses: the event's open row when it never took the workspace (`started_at` null: a hand-off retried, or a
+    crash between the coding worker's claim and its take); a new row when the open one has `started_at` (a `/retry`
+    landing while the coding worker still ends that same `/approve`'s pass, which ends its own row). Every end write is
+    `… WHERE ended_at IS NULL`, so a second one changes nothing. The outcome: the handler records `ready`, `dirty` or
+    `failed` + cause in the pass; otherwise it follows from what the pass left: the run stopped on this event →
+    `closed` (`issue-closed`) or `failed` with its cause; `IGNORED` (`run-ended`) → `dropped`; another `IGNORED`
+    (stale) → `ignored`; `FAILED` → `failed` with the run's stop cause or `internal-error`. A pass that isn't final
+    changes no column (WGW19).
 - **WGW18 `WORKSPACE_WORKTREE_PATH` becomes `WORKSPACE_WORKTREES_PATH`:** the folder holding the run worktrees (the
   overview's name described one worktree; no code uses it yet).
 - **WGW19 The job's end runs in the coding worker,** after every pass (done, ignored, failed or stopped): the row's end
@@ -401,15 +491,37 @@ right after its worktree was prepared (and then removed).
     `src/events` that both use) inside the job: a final failure's stop is saved and posted before the lease is
     released. The failure hook keeps the failures before the claim (intake) and spec 13's sign; for a run already
     stopped it does nothing more.
+  - 2026-11-29, plan (WP35): the sign comes off inside the lease too, right after the stop (the failure hook claims
+    the lease again and could lose it to the waiting event, leaving `bot: working` for that event's pending removal);
+    the hook still does it when it can (it is idempotent). (WP10) An `InterruptedError` (a shutdown, a signal the bot
+    didn't send) is never a final failure, so a shutdown on a third attempt stops nothing.
 - **WGW26 Errors of the workspace step** (2026-11-27, review). A `WorkspaceError` (a `StepConfigError`: permanent, the
   event fails at once, never 3 × 15 minutes of `npm ci`) carries a cause and a message the stop comment may show;
   `stopCauseOf()` maps it (spec 5). Causes: `workspace-fetch` (GitHub refused the fetch), `workspace-folder`,
   `workspace-push` (spec 9). ~~`workspace-setup`, `workspace-setup-changed`~~ (2026-11-29: the setup command's stops
   carry its output, so they are the outcome `WS_SETUP_FAILED` with a body, WGW9). A network error stays a transient
   `ProviderError` (retried, then `provider-error`).
+  - 2026-11-29, plan (WP16): `WorkspaceError` lives in `src/contracts/workspace-error.ts` (`stopCauseOf()` in
+    `src/workflow` reads it, and `WorkflowModule` never imports `src/workspace`), extends `StepConfigError` and carries a
+    `code` (not `cause`: every `Error` has one) and a message safe to post. Codes: `workspace-fetch`,
+    `workspace-folder`, `workspace-push`, and `workspace-env-file` (a commit that holds the env file, WG6; no stop
+    until spec 9 commits).
+  - 2026-11-29, plan (WP6): the two messages (spec 5's failure format adds "Fix the cause, then comment `/retry` …"
+    and the restart line), never git's own error text (it may hold paths). `workspace-fetch`: "⚠️ **Run 2 stopped at
+    step `workspace`:** GitHub refused the bot's fetch of `main`: the branch doesn't exist or the App can't read the
+    repo. (`workspace-fetch`)". `workspace-folder`: "… the folder `42-run-2` in `WORKSPACE_WORKTREES_PATH` isn't one
+    of the clone's worktrees, so the bot didn't touch it; move it away. (`workspace-folder`)".
+  - 2026-11-29, plan (WP17): the fetch's classifier reads git's error text (the plan's git probe, run on GitHub that
+    day): `couldn't find remote ref`, `Repository not found`, `could not read Username` (how a token GitHub refuses
+    shows: with no credential helper and no prompt, git can't ask for another credential), and, not seen but kept,
+    `returned error: 403`, `returned error: 404`, `Authentication failed`, `Invalid username or token` → permanent
+    `workspace-fetch`; anything else (DNS, a refused connection, a time-out, 5xx) → transient.
 - **WGW27 A shutdown doesn't wait for a coding job** (2026-11-27, review). `npm run dev` restarts on every file change,
   and a job can take many minutes. On shutdown the coding worker stops the running command (`SIGTERM`, `SIGKILL` 10 s
-  later) and stops claiming; the event is `PROCESSING` and comes back at the next start like after a crash (WGW10).
+  later) and stops claiming; ~~the event is `PROCESSING` and comes back at the next start like after a crash
+  (WGW10)~~ 2026-11-29, plan (WP1, confirmed; WP10, WP18): the kills go to the command's process group, the pass ends
+  with an `InterruptedError`, and its event goes back to `WAITING_WORKSPACE` at once (the attempt taken back); the
+  job's end runs as after any pass that isn't final (the lease released, the row open).
 - **WGW20 Comments never hold a local path.** Folders are named by their name (`42-run-2`) and the setting that holds
   them (`WORKSPACE_WORKTREES_PATH`); the app log and the job row hold the full paths. 2026-11-29 (WGW9 changed): the
   setup command's posted lines get the home folder shortened to `~` and the worktrees folder to
@@ -418,15 +530,28 @@ right after its worktree was prepared (and then removed).
   hold the sign after a pass that went back to the queue).
 - **WGW22 The smoke branch** is `smoke/workspace-<UTC yyyymmdd-hhmmss>`; the script prints the commands that delete it
   (local and on GitHub) and never runs them; `-- --branch main` (or any non-`smoke/` name) is refused before git runs.
+  2026-11-29, plan (WP26): the branch also stays in the developer's clone (worktrees share branches), so the printed
+  commands delete it there and on GitHub. The smoke's holder of the workspace lease is a random id (refused while a
+  live job holds the workspace: "stop the app first"), its folder `smoke-<UTC yyyymmdd-hhmmss>`, its one file
+  `.sdd-agent-smoke/<time>.md`; its check of the developer's global `user.name` is a plain read with their own
+  environment, outside the bot's runner (which hides global settings by design).
 - **WGW23 The invariants script** `scripts/workspace-git-invariants.mjs <issues>` (read-only): coding jobs never
   overlap; every job that waited has exactly one queued comment and no other job has one; every ended job's folder
   matches its row (removed: gone; kept: there, with changes); no `extraheader` setting in the clone or any kept
-  worktree. Tested that it can fail.
+  worktree. Tested that it can fail. 2026-11-29, plan: a `dropped` row's `kept` folder may be clean (WP25: the
+  cancel hook runs no git); a fifth check, no parked approval while its run is running (WP3); the started jobs of the
+  given issues never overlap any job.
 - **WGW24 Module boundaries.** `WorkspaceModule` (`src/workspace`) owns everything that runs git or a command, the
   two tables, the `workspace` handler and the coding worker's hooks. The coding worker's loop lives in `src/events`
   next to the normal one (claiming, retries, results are the queue's business, as today) and calls hooks
   `WorkspaceModule` registers (take the lease, end the job), as `WorkflowModule` registers the processor today (spec
   2, AW5). `WorkspaceModule` imports `EventsModule`, `GitHubModule`, `SecretScanModule` and `WorkflowModule`.
+  2026-11-29, plan (WP21): two modules in `src/workspace`. `WorkspaceGitModule`: the runner, worktrees, the env file,
+  the setup command, `WorkspaceService`, the lease, the startup checks (imports `GitHubModule`, `SecretScanModule`).
+  `WorkspaceModule`: the handler, `WorkspaceJobsStore`, the hooks, the comments (imports `WorkspaceGitModule`,
+  `EventsModule`, `WorkflowModule`, `GitHubModule`). The smoke builds a context with `WorkspaceGitModule` only: no
+  worker, no handler. (WP10) The hooks are optional in the worker: none registered → no coding loop and one startup
+  line saying so; `WorkspaceModule` always registers them, and a second registration throws.
 
 ## Behavior
 
@@ -462,13 +587,15 @@ flowchart TD
    run 2 (1 ahead)`; it returns `WS_QUEUED`. The event's pass ends `WAITING_WORKSPACE`. No 🚀, no label (spec 13:
    the queued comment is its own answer).
 3. **The turn** (coding worker): when the workspace lease is free, it takes the oldest waiting event (WGW2), claims the
-   lease for it, and processes it as any event, with `workspaceTurn` set (WGW3): intake, the session lease, the
-   pending side effects, the router. The router finds `ready-for-dev` with every approval in, and spec 7's gate lets
+   lease for it, and processes it as any event, with `workspaceTurn` set (WGW3): ~~intake~~ the event's input read
+   again from its stored payload (2026-11-29, plan WP2, confirmed: intake's payload rules, no access check), the
+   session lease, the pending side effects, the router. The router finds `ready-for-dev` with every approval in, and spec 7's gate lets
    the event through: `done` after a Spec's or a Plan's approval (spec 13 BFW6); in `code-only`, `valid`, and the
    go-signal's `approve` op runs again and changes nothing (it sees its own approval, spec 7 P37) (2026-11-27, review).
    Either way `decide()` calls the `workspace` handler again. Spec 14 asks nothing (UAW8).
 4. **The preparation** (the handler, now holding the lease): `working()` (WG8); the row's `started_at`, and `#2 run 1:
-   took the workspace after 14 min 3 s` (or `… right away`); `git worktree prune`; the run's folder (WGW10:
+   took the workspace after 14 min 3 s` (or `… right away`); ~~`git worktree prune`~~ (2026-11-29, plan WP36: the
+   run's own entry only, WGW10; WP34: a setup command left running is killed first); the run's folder (WGW10:
    `WS_DIRTY` if it has changes); the fetch (WGW4, WGW6); `git worktree add --detach <folder> <base commit>`; the env
    file copied (WG6); the setup command (WGW9); the check that the worktree is still clean (`git status --porcelain`
    with the bot's ignore file); the row's base commit and timings; `WS_CLAIMED`.
@@ -581,9 +708,9 @@ body ends with the `/retry` line (2026-11-27, review: it was in the body too, wh
 | The `workflow:` label is removed (cancel), or swapped (restart) | WGW12: the run ends; its waiting event ends `IGNORED` (`run-ended`) at once, its row `dropped`; one line in the run-ended comment |
 | The issue is closed | WGW13: when its turn comes, a retryable stop `issue-closed`; reopen, `/retry` |
 | The run stops (another event of the issue failed) | WG12: at its turn it goes back to the queue, parked, silently; `/retry` continues the stopped step and releases it |
-| The app is killed | The event stays `WAITING_WORKSPACE`; at the next start it keeps its place; no second queued comment |
+| The app is killed | The event stays `WAITING_WORKSPACE`; at the next start it keeps its place; no second queued comment (2026-11-29, plan WP1: the approval whose job was running comes back to the queue too and, being older, starts first) |
 | The coding job ahead crashes | Its lease is free once its event isn't running (WGW3); its event comes back through the queue (WGW17) |
-| Its turn comes while another event of the issue is processed | WGW3: back to the queue for 5 s, keeping its place |
+| Its turn comes while another event of the issue is processed | WGW3: back to the queue for 5 s, keeping its place (2026-11-29, plan WP32: younger approvals wait behind it, WGW2) |
 
 ### Git as the bot (WG7, WGW4–WGW8)
 
@@ -602,6 +729,14 @@ body ends with the `/retry` line (2026-11-27, review: it was in the body too, wh
 - **Never:** `reset --hard`, `clean`, `branch -D`/`-d`, `push --force`, `checkout` or `switch` in the clone, any
   command in the clone's working tree (only `fetch`, `worktree add|remove|prune|list` and `rev-parse` run there, in
   its git folder).
+- 2026-11-29, plan (WP31, WP36): **"Never" is enforced in the runner** (deterministic guardrails): in the clone only
+  `fetch`, `worktree add|remove|list`, `rev-parse`, `config --get`/`--get-regexp` and `--version`, always through
+  `--git-dir=<clone>/.git`; `check-ref-format` anywhere; everything else only inside a folder whose real path is in
+  `WORKSPACE_WORKTREES_PATH`; never `reset --hard`, `clean`, `branch -d`/`-D`, `checkout`, `worktree prune`,
+  `worktree add|remove` with `-f`/`--force`, or `push` with `--force`/`-f`/`--delete` or a `+` refspec. A refused call
+  throws before git runs (a bug, never a stop). (WP17) Time limits: 10 minutes for fetch and push, 2 for the rest; the
+  identity only on `commit`; a `GitError` carries the exit code, git's error text and the arguments, never the
+  environment.
 
 ### Retries and failures
 
@@ -631,13 +766,21 @@ workspace: git 2.50.1 · clone /Users/you/Projects/sdd-agent-sandbox (Hugoer/sdd
 ```
 
 No line holds a token, the env file's values or issue text (titles only through the branch name, after the slug).
+2026-11-29, plan (WP30): also `coding worker: WorkspaceJobHooks` (or `coding worker: none registered`, a `log` line,
+not an error) next to spec 5's `event processor: …` line, and `#2 run 1: worktree 2-run-1 kept (setup changed
+files)`.
 
 ## Contracts
 
 - **Step outcomes** (spec 5's `StepOutcome`, overview §3): `WS_QUEUED` (was `WS_BUSY`), `WS_DIRTY { body }` (now a
   retryable stop), `WS_SETUP_FAILED { cause, body }` (2026-11-29, WGW9: a retryable stop; cause `workspace-setup` or
   `workspace-setup-changed`), `WS_CLAIMED`.
-- **`ProcessResult`** (spec 1): adds `{ status: 'WAITING_WORKSPACE' }`; the router returns it for `wait-workspace`.
+- **`ProcessResult`** (spec 1): adds ~~`{ status: 'WAITING_WORKSPACE' }`~~ `{ status: 'WAITING_WORKSPACE'; parked?:
+  true }` (2026-11-29, plan WP9); the router returns it for `wait-workspace` (and, `parked`, for row 40).
+  2026-11-29, plan (WP9): **`EventProcessor.process(event, pass?)`**, with `pass = { workspaceTurn: true }` from the
+  coding worker (optional, so every scripted processor compiles). The normal worker writes a hand-off as
+  `WAITING_WORKSPACE`, `attempts` 0 (the coding worker's pass gets its own three), `available_at` now, no
+  `processed_at`.
 - **`StepContext`** and the router's state (spec 5): `workspaceTurn: boolean`, true only in the coding worker's pass
   after it took the lease (WGW3, 2026-11-27, review); the processor gets it from the loop that called it.
 - **`WebhookEventStatus`** (spec 1): adds `WAITING_WORKSPACE`.
@@ -653,10 +796,37 @@ No line holds a token, the env file's values or issue text (titles only through 
   }
   ```
 
+  2026-11-29, plan (WP10, WP1): the block above is replaced by four hooks; the loop claims the event (`PROCESSING`)
+  before `take` (WGW3):
+
+  ```ts
+  export type CodingPassEnd =
+    | { final: true; status: 'DONE' | 'IGNORED' | 'FAILED' } // the event's final status
+    | { final: false }; // back in the queue: a wait, a park, a retry, an interruption
+
+  export interface CodingJobHooks {
+    /** Claims the workspace lease for the event; false = held by a live job (the event goes back unchanged). */
+    take(event: WebhookEvent): Promise<boolean>;
+    /** After every pass of a taken event (in `finally`): the job's end when final, then the lease released. */
+    finish(event: WebhookEvent, end: CodingPassEnd): Promise<void>;
+    /** On shutdown (WGW27): stops the running command; the pass then ends with an InterruptedError. */
+    abort(): void;
+    /** For the startup reset (WP1): the workspace lease's holder event id, or null. */
+    interrupted(): Promise<string | null>;
+  }
+  ```
+
+  **`InterruptedError`** (`src/contracts/interrupted-error.ts`): "this pass was interrupted, put it back" (a shutdown,
+  a signal the bot didn't send, WGW9); the failure rule never counts it as final, and the coding loop puts its event
+  back with the attempt taken back.
+
 - **`WorkspaceService`** (spec 8's public surface for spec 9; names indicative, the plan fixes them):
   `prepare(job)` → `{ folder, baseCommit }`, `commit(job, message)` → the commit SHA,
   `push(job)` → the pushed SHA, `branchName(issue, run, title)`, `runCommand(job, program, args)` (WGW8's environment,
-  the env values blanked, a timeout).
+  the env values blanked, a timeout). 2026-11-29, plan (the names fixed): `prepare(job)` → a result (`ready`, `dirty`
+  with its files, `setup-failed`, `setup-changed`) with the folder, the base commit and the three timings;
+  `commit(folder, { branch, message })` → the commit SHA; `push(folder, { branch, baseCommit })` → the pushed SHA;
+  `branchName(issue, run, title)`; `runCommand(folder, program, args)`.
 - **`RepoProvider`** (overview §4): unchanged; `getPushCredentials()` gets its first callers.
 
 ## Owned tables
@@ -665,7 +835,10 @@ No line holds a token, the env file's values or issue text (titles only through 
   `holder_task_id`, `taken_at`, `expires_at`. Written only by `WorkspaceLeaseService`, one atomic update per claim,
   renewal and release.
 - **`WorkspaceJob`** (`workspace_jobs`, new, owner 8): one row per queue entry (WGW17). Written only by
-  `WorkspaceJobsStore`, each write after the session lease check like every per-issue table.
+  `WorkspaceJobsStore`, each write after the session lease check like every per-issue table. 2026-11-29, plan
+  (WP14): the hand-off and the preparation run inside the router's pass and assert the session lease; the job's end
+  runs after the pass (the session lease released by then) and asserts the **workspace lease** (its holder ends its
+  own job); the cancel hook's `dropped` rows are written in the cancel's job (session lease).
 
 | Column | Meaning |
 |---|---|
@@ -684,8 +857,15 @@ No line holds a token, the env file's values or issue text (titles only through 
 | `ended_at`, `outcome`, `cause` | WGW17's outcomes; the stop's cause when there was one |
 | `worktree` | `removed`, `kept`, `none` |
 
-- **`WebhookEvent`** (spec 1): the status `WAITING_WORKSPACE`.
-- One migration: the enum value, the two tables.
+- **`WebhookEvent`** (spec 1): the status `WAITING_WORKSPACE`. 2026-11-29, plan (WP3, confirmed): and `parked_at`. A
+  parked approval (row 40, WG12) is a `WAITING_WORKSPACE` event with `parked_at` set. The router writes it inside
+  the pass, under the issue's session lease (a `/retry` between the park decision and a later write would find
+  nothing to release); `/retry`'s release clears it whatever the event's status and sets `available_at` to now; the
+  coding worker's put-back never touches it and claims only rows with `parked_at` null; "ahead" and "has to wait"
+  (WGW14) skip parked rows. (Rejected: a far-future `available_at` as the mark: `db:events` would show "waiting until
+  9999", and a query that forgets the magic date counts a parked approval as ahead.)
+- One migration: the enum value, the two tables. 2026-11-29, plan (WP3): and `webhook_events.parked_at` with the
+  coding worker's claim index `(status, parked_at, available_at, received_at)`.
 
 ## Usage data
 
@@ -709,7 +889,7 @@ Overview §5, owner 8 (changes marked):
 | `WORKSPACE_SETUP_COMMAND` | empty (nothing runs) | one command, no shell operators; runs in each new worktree (WG5) |
 | `WORKSPACE_LEASE_SECONDS` | `300` | integer ≥ 60; renewed every third of it |
 | `WORKSPACE_ENV_FILE` (new, WG6) | empty (none) | absolute; a readable file outside the clone and the worktrees folder |
-| `WORKSPACE_ENV_FILE_NAME` (new, WG6) | `.env` | a relative path; no `..`; not under `.git` |
+| `WORKSPACE_ENV_FILE_NAME` (new, WG6) | `.env` | a relative path; no `..`; not under `.git`; 2026-11-29, plan (WP19): letters, digits, `.`, `_`, `-`, `/` only |
 
 In this setup: `WORKSPACE_REPO_PATH=/Users/891944/Projects/sdd-agent-sandbox`, `WORKSPACE_WORKTREES_PATH` a folder
 next to it (e.g. `/Users/891944/Projects/sdd-agent-worktrees`), `WORKSPACE_SETUP_COMMAND=npm ci`,
@@ -736,6 +916,9 @@ src/workspace/
   workspace.module.ts          registers the `workspace` handler, its cancel hook and the coding worker's hooks
   git-runner.ts                execFile('git', args): WGW5's settings, WGW8's environment, a token only for fetch and push
   worktrees.service.ts         a run's folder: prune, check, create, remove (clean only), list kept ones
+                               (2026-11-29, plan WP36: its own missing entry cleared, never a global prune)
+  workspace-git.module.ts      2026-11-29, plan (WP21): the runner, worktrees, env file, setup command,
+                               WorkspaceService, the lease, the startup checks (the smoke's module)
   workspace-lease.service.ts   the one coding-job lease: claim, heartbeat, release
   workspace.handler.ts         `claim`: the hand-off (normal worker) or the preparation (coding worker)
   workspace-jobs.store.ts      `workspace_jobs` (its only writer)
@@ -771,7 +954,8 @@ await this.git.run(this.clone, [
 - **Integration** (test database, fake `IssueProvider`, `git` against a throwaway clone and a local bare repo that the
   fake `RepoProvider` names as the remote, no network):
   - the worktree's life: created at the fetched commit, the env file copied and ignored, removed when clean, kept with
-    changes; a folder that isn't a worktree; `prune` after a person deleted one;
+    changes; a folder that isn't a worktree; ~~`prune`~~ the run's own entry cleared (2026-11-29, plan WP36: another
+    missing worktree of the clone stays registered) after a person deleted one;
   - the developer's clone untouched: its `git status`, current branch, `origin/*`, `FETCH_HEAD`, `.git/config` and
     hooks are the same before and after a job, with uncommitted changes on a branch there;
   - git isolated: a global config with `commit.gpgsign=true`, a hook that fails and a credential helper in the test's
@@ -780,11 +964,14 @@ await this.git.run(this.clone, [
     env file refused (a `.gitignore` with `!.env`); push refused for the base branch, a non-`agent/` name and a diff
     with a test secret or an env value; nothing forced;
   - the queue: two approvals → one queued comment, approval order, no overlap; a Grill answer on another issue
-    processed while a job runs; cancel, restart and close while waiting; a crash (a pass's event reset to `PENDING`)
-    → its open row continues, no second comment; the session lease taken at the turn → back to the queue;
+    processed while a job runs; cancel, restart and close while waiting; a crash (a pass's event reset to ~~`PENDING`~~
+    `WAITING_WORKSPACE`, 2026-11-29, plan WP1) → its open row continues, no second comment; the session lease taken
+    at the turn → back to the queue;
   - `/retry` of the `code` stop → the job again, no "nothing to approve" reply (row 37);
   - 2026-11-27, review: a GitHub error on the `executing` label → the worker's retry goes back to the claim (row 37); a
-    crash during a job → the normal worker hands the event back and never prepares (WGW3); a cancel the moment the
+    crash during a job → the normal worker hands the event back and never prepares (WGW3) (2026-11-29, plan WP1: a
+    crash between the coding worker's claim and its take; a crash during the setup command → the event straight back
+    in the coding queue, its open row continued, no second row); a cancel the moment the
     coding worker takes the approval → silent, row `dropped` (row 39); a final failure while another event of the
     issue waits for its lease → the stop is still written (WGW25); a `WorkspaceError` fails at once, a network error
     is retried (WGW26); a shutdown during the setup command stops it (WGW27);
@@ -793,7 +980,13 @@ await this.git.run(this.clone, [
     it;
   - the working sign around the job; spec 13's sweep with a `WAITING_WORKSPACE` event.
 - **Existing suites** that assert the `workspace` stop (`step-not-built` at `workspace`: specs 5, 7, 13, 14) move to
-  the `code` stop, with a throwaway clone in the test setup; the plan lists them.
+  the `code` stop, with a throwaway clone in the test setup; the plan lists them. 2026-11-29, plan: listed under its
+  "Existing tests and code this plan changes" (16 assertions in 4 suites: `bot-feedback`, `documents-replies`,
+  `up-to-date-approvals`, `documents-plan`), each through a helper that runs the normal drain, the coding drain and
+  the normal drain again; also the literals the compiler checks (`RouterState`, `storedEvent()`), `decide()`'s rows
+  21 and 22, the gate's `executing` case, the worker suites (unchanged), the sweep and the invariant scripts of specs
+  7 and 13. The git fixture (a bare remote, a clone, the worktrees folder under the system's temp folder) is reset per
+  test.
 - **Smoke** (manual, WG7) and the **invariants script** (WGW23).
 
 ## Setup & configuration → `docs/guides/setup-github-agent-local.md`
@@ -812,7 +1005,13 @@ A new section: the workspace.
 - **Spec 1 (`walking-skeleton`):** the status `WAITING_WORKSPACE` and the worker result for it; a second loop in the
   worker for `WAITING_WORKSPACE` events with the hooks `WorkspaceModule` registers; both loops start after the
   recovery hook (spec 13); the failure rule (permanent, or the last attempt) becomes one exported function the router
-  uses too (WGW25); a shutdown stops the coding worker's command instead of waiting for it (WGW27).
+  uses too (WGW25); a shutdown stops the coding worker's command instead of waiting for it (WGW27). 2026-11-29, plan
+  (WP1, WP9, WP10): the failure rule moves to `src/events/failure-rule.ts` unchanged, plus an `InterruptedError` is
+  never final; `EventProcessor.process(event, pass?)`; the startup reset puts the workspace lease's holder back as
+  `WAITING_WORKSPACE` while it is `PROCESSING`; a shutdown puts the coding pass's event back the same way.
+- **Spec 2 (`intake-authorization`):** 2026-11-29, plan (WP2, confirmed): `IntakeService.reread(event)` for the coding
+  worker's pass: the event's input from its stored payload with intake's payload rules and no `getAccessLevel` call;
+  an event it wouldn't accept ends `IGNORED` with intake's reason. Intake itself is unchanged.
 - **Spec 3 (`github-providers`):** no code change; `getPushCredentials()` gets its callers (fetch, push), as G8
   planned; G14 ("the bot has no git code until spec 8") is over.
 - **Spec 5 (`router-session-lease`):** RL7 amended (WG1); `decide()`: row 21 (`WS_QUEUED` → `wait-workspace`), row 22
@@ -822,13 +1021,23 @@ A new section: the workspace.
   needs spec 8"); a final failure's stop written inside the job (WGW25; spec 5's plan P10 and the failure hook's role
   narrowed); a run's end drops its waiting approvals (WGW12); "Agreed for later specs" → spec 8 answered (`WS_DIRTY`
   retryable: yes, WG3; the branch uses `Run.number`: yes, WG9).
-- **Spec 7 (`spec-plan-approvals`):** no code change. "Agreed for later specs" → spec 8: the `/retry` of a run stopped
-  at `workspace` continues there (now through the queue); its deferred code search goes to spec 15.
+- **Spec 7 (`spec-plan-approvals`):** ~~no code change~~ (2026-11-29, plan WP8: one condition). "Agreed for later
+  specs" → spec 8: the `/retry` of a run stopped at `workspace` continues there (now through the queue); its deferred
+  code search goes to spec 15.
+  - 2026-11-29, plan (WP8): row 37 needs spec 7's gate in `executing`: the router asks it there too, and the gate
+    answers as in `ready-for-dev` with nothing waiting (`done` when this event made the run's last approval, else
+    `already-approved`, also when no document is approved: no throw), one condition in its verdict. In `executing` the
+    router keeps only `done` and passes every other verdict on as none, so row 36's reply ("has nothing to approve:
+    run N is writing the code") stays word for word; `WorkflowModule` never reads `task_documents` itself.
+  - 2026-11-29, plan (WP27): its invariant 8 also checks runs with a job row that started or a stop at `code`.
 - **Spec 11 (`skill-discovery`):** SD13's git-backed reader → spec 15 (WG11).
 - **Spec 12 (`bot-data-protection`):** no change; BDW10 holds (no protected-path check at commit); the push's diff scan
   is D15's, now in code (WGW7); `BOT_CONFIG_PATHS` unchanged (spec 8 reads no configuration from the target repo).
 - **Spec 13 (`bot-feedback`):** BF2 extended (WG8); the sweep counts `WAITING_WORKSPACE` as unfinished (WGW21); its
   "Agreed for later specs" → spec 8 answered (`ready-for-dev` while waiting; the queued comment is its own answer).
+  2026-11-29, plan (WP27): its invariant 3 also accepts a 🚀 on an `/approve` whose event has a `workspace_jobs` row
+  with `started_at` inside its working window (WG8: the sign without a model call); (WP7) a cancel takes down the
+  sign of an approval it dropped (the pending removal, run again after the run's end).
 - **Spec 14 (`up-to-date-approvals`):** none; UAW8 holds.
 - Each gets a dated note pointing here when this spec is approved.
 
@@ -885,7 +1094,9 @@ step"); parallel jobs stay there.
   bot's fetch goes to the hidden ref; worktree metadata goes to `.git/worktrees/` (git's own, shared).
 - **The developer runs `git fetch` or `git gc` in their clone during a job:** git's locks handle it; `gc` keeps what
   the worktrees and the hidden ref point to.
-- **The developer deletes a kept folder by hand (`rm -rf`):** the next job runs `git worktree prune`.
+- **The developer deletes a kept folder by hand (`rm -rf`):** ~~the next job runs `git worktree prune`.~~ 2026-11-29,
+  plan (WP36): the run's next job clears that folder's entry only (`git worktree remove <folder>`); the developer's own
+  missing worktrees stay registered.
 - **Two approvals on the same issue:** impossible (one run, every approval once); a retried one continues its row.
 - **The issue's title changes after the worktree exists:** the branch takes the title at its first commit (WG9).
 - **A title with only emoji or symbols:** `agent/42-run-2`.
@@ -898,8 +1109,13 @@ step"); parallel jobs stay there.
 - **Branch protection requiring signed commits:** the push is refused by GitHub → spec 9's stop with GitHub's message;
   commits through the API (signed for the App) are Future (idea doc §10 "Known risk").
 - **A target repo whose `.gitignore` un-ignores the env file's name:** the commit is refused (WG6).
-- **Two app instances on one database:** the workspace lease keeps one coding job at a time; the second instance's
-  queued comment says "busy with another coding job" (WGW14).
+- **Two app instances on one database:** ~~the workspace lease keeps one coding job at a time; the second instance's
+  queued comment says "busy with another coding job" (WGW14).~~ 2026-11-29, plan (WP33, confirmed): **not
+  supported.** The second instance's startup reset takes the first one's live events (spec 5's reset already turns
+  every `PROCESSING` row back, the first instance's normal ones too), and with the lease's "held by the same event"
+  rule both could code one run. WGW14's "busy with another coding job" form stays for a holder that can't be named.
+  (Rejected: a token per pass on the lease and a reset that waits for an expired lease: two instances would then never
+  code one run twice, but spec 5's reset would still break their normal events.)
 
 ## Boundaries
 
@@ -931,6 +1147,13 @@ under "Usage data"; and, in a separate terminal:
 Issues `#A`…`#H` are throwaway sandbox issues named in the plan's checkpoints. "Within seconds": at most ~10 s after
 the event's `received_at` when nothing else is queued. Rows marked (slow) run my instance with
 `WORKSPACE_SETUP_COMMAND=sleep 60`, so a job holds the workspace for a minute.
+
+2026-11-29, plan: the plan's checkpoints run the rows in their own order. The setup-command and env-file rows run on
+`#A` by `/retry` (one issue, no model call). The queue rows use `sleep 180` (60 s leaves no room for one model call
+and two replies inside one wait); the first two run as one sequence of three approvals (`#D` shows the first form,
+`#E` "1 more approval is ahead"); the replies row runs before the Grill row (the normal worker answers one event at a
+time, and `#F`'s model call would hold the replies behind it); the cancel and `kill -9` rows get an approval waiting
+with `/retry`s of stopped runs. The env file's commit row ticks with its test (Checkpoint 2).
 
 **Startup**
 - [ ] `WORKSPACE_REPO_PATH` → a folder that isn't a git repo → the app doesn't start; one line names
@@ -985,7 +1208,8 @@ code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, rev
 - [ ] (slow) While `#E` waits, close `#E` → at its turn: "⚠️ Run 1 stopped at step `workspace`: this issue was closed
   while its approval waited for the workspace. Reopen it first. (`issue-closed`)"; reopen, `/retry` → its job runs.
 - [ ] (slow) `kill -9` the app while `#E` waits → start it again → `#E` still `WAITING_WORKSPACE`, starts when the
-  workspace is free; NO second queued comment.
+  workspace is free; NO second queued comment. (2026-11-29, plan WP1: the approval whose job ran at the kill comes
+  back to the queue and starts first.)
 
 **Leftovers (WG3, WGW10)**
 - [ ] (slow) `kill -9` the app during `#G`'s job; put a file `scratch.txt` in the folder `G-run-1`; start the app →

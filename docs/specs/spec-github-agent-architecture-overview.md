@@ -31,7 +31,8 @@
 > amended 2026-11-29 with spec 8's approval (interview WG1–WG11, review answers WG12, WG13, write-time WGW9 changed
 > and WGW13, review fixes: D11, D12, D25 annotated, D35 new; F5, F6 resolved; §1 rows 8, 15 and the build order; §2;
 > §3 the step outcomes, rows 6, 7, 21–23, 30, 31, 37–41, R5 and the diagram; §5; §6; §7 rules 6, 12, 13; edge case 8;
-> the verification rows marked 8)
+> the verification rows marked 8) · amended 2026-11-29 with spec 8's plan (WP2, WP32: §3 the per-event pipeline and
+> row 21; WP3: §3 row 40, §6 `WebhookEvent`)
 >
 > **Why this file exists:** the system is too large for one spec (idea doc §12). This overview is the spine every
 > capability spec (#1–#11) loads. It fixes the module boundaries, the status/lane state machine, the shared
@@ -459,7 +460,9 @@ event without a label (the label was deleted from the repo); invalid payloads; a
 ### Per-event pipeline
 
 1. **Controller:** HMAC check (`401` if invalid) → store, deduplicated by delivery ID → `202`. No outbound calls.
-2. **Worker** (oldest pending first): intake; ignored events stop here.
+2. **Worker** (oldest pending first): intake; ignored events stop here. 2026-11-29 (spec 8 plan, WP2): an approval's
+   turn in the coding worker reads the event again from its stored payload instead (intake's payload rules, no
+   access check: it keeps the access it had when it was handed off).
 3. **Lease:** claim the task's session lease (PR events: the task of the bot PR). Taken → the event stays pending.
 4. **Route:** load `Task`, read lane/skip labels from the API when the input needs them → `decide()` → handler →
    outcome → `decide()` … until the job ends.
@@ -518,7 +521,7 @@ event without a label (the label was deleted from the repo); invalid payloads; a
 | 18 | spec-review (`spec-code`) | valid `APPROVE` | Snapshot the approved Spec → (2026-11-26, spec 13: `ready-for-dev`) → claim the workspace. ~~2026-11-22 (spec 7, SPW13): files it read changed on the base branch → one warning reply first~~ 2026-11-23 (spec 14): row 17's question instead, nothing else changes | rows 21–23 (unchanged after a question) |
 | 19 | ~~ready-for-dev~~ plan-review (`full-sdd`), ready-for-dev (`code-only`) (2026-11-26, spec 13) | valid `APPROVE` | `full-sdd`: snapshot the approved Plan (~~2026-11-22, spec 7 SPW13: with row 18's warning reply~~ 2026-11-23, spec 14: row 17's question instead, nothing else changes). Then claim the workspace. 2026-11-26 (spec 13): `full-sdd` shows `ready-for-dev` after the approval is saved, before the claim; in `ready-for-dev` with nothing waiting, the `/approve` that made the approval (retried) goes on to the claim, any other gets one reply | rows 21–23 (unchanged after a question) |
 | 20 | spec-review, ready-for-dev (2026-11-26, spec 13: and plan-review) | `COMMENT`, `SKIP_ADDED`, invalid `APPROVE` | ~~Ignored~~ 2026-11-21 (spec 7): invalid `APPROVE` → one reply with the reason (R2); a near-miss `/approve` → one hint per document; a comment written while the bot wrote the run's first Spec → one reply (SP12); anything else ignored | unchanged |
-| 21 | ↳ workspace claim | ~~`WS_BUSY`~~ `WS_QUEUED` (2026-11-29, spec 8) | Approval recorded; event marked `WAITING_WORKSPACE`; one "queued" comment. Retried oldest first through the whole pipeline once the workspace is free. 2026-11-29 (spec 8, WG1, WG2, WGW1): every last approval is handed to the coding worker this way; the queued comment only when it has to wait, naming the issue being coded | unchanged |
+| 21 | ↳ workspace claim | ~~`WS_BUSY`~~ `WS_QUEUED` (2026-11-29, spec 8) | Approval recorded; event marked `WAITING_WORKSPACE`; one "queued" comment. Retried oldest first through the whole pipeline once the workspace is free. 2026-11-29 (spec 8, WG1, WG2, WGW1): every last approval is handed to the coding worker this way; the queued comment only when it has to wait, naming the issue being coded. 2026-11-29 (spec 8 plan, WP2, WP32): its turn reads the input again from the stored payload, with no new access check; the oldest waiting approval keeps its place, also during a short wait (a busy issue, a retry) | unchanged |
 | 22 | ↳ workspace claim | `WS_DIRTY` | Comment; release the workspace lease. 2026-11-29 (spec 8, WG3): the comment names the run's folder and lists its uncommitted files; the folder is kept; a retryable stop | needs-human |
 | 23 | ↳ workspace claim | `WS_CLAIMED` | Start the Coder job (heartbeat on). 2026-11-29 (spec 8): after the run's worktree is ready (fetch, worktree, env file, setup command); until spec 9 the `code` step isn't built (`step-not-built`) | executing |
 | 24 | executing | `GREEN` | Commit as the bot, push, open the PR; detach the worktree; release the workspace lease | in-review |
@@ -537,7 +540,7 @@ event without a label (the label was deleted from the repo); invalid payloads; a
 | 37 | executing (2026-11-29, spec 8) | the `/approve` that made the run's last approval, re-run for any reason (a worker retry, a crash, `/retry`) | `ready-for-dev`, then the workspace claim again (spec 9 replaces this row with its own retry and interrupted rules) | rows 21–23 |
 | 38 | any with a running run, the issue closed (2026-11-29, spec 8) | an approval's turn in the coding worker | A retryable stop `issue-closed`: reopen, then `/retry` (WGW13) | needs-human |
 | 39 | no current run (2026-11-29, spec 8) | an approval's turn in the coding worker | Ignored silently (`run-ended`); a newer run: stale (R1) | draft |
-| 40 | needs-human, the run stopped while its approval waited (2026-11-29, spec 8) | an approval's turn in the coding worker | Back to the queue, parked, silently; row 30's `/retry` releases it (WG12) | needs-human |
+| 40 | needs-human, the run stopped while its approval waited (2026-11-29, spec 8) | an approval's turn in the coding worker | Back to the queue, parked, silently; row 30's `/retry` releases it (WG12). 2026-11-29 (spec 8 plan, WP3): parked = `webhook_events.parked_at` set, written under the issue's session lease; the coding worker skips it | needs-human |
 | 41 | ↳ workspace claim (2026-11-29, spec 8) | `WS_SETUP_FAILED` (the setup command failed, ran out of time, or changed files) | One comment with its last lines or the changed files (WGW9); a retryable stop | needs-human |
 
 `RETRY` in any other case does nothing but gets one reply saying why (no run, not stopped, written before the
@@ -885,7 +888,7 @@ can be joined to it; the many calls of an agent loop are found by run and step.
 
 | Table | Owner | Purpose | Extended by |
 |---|---|---|---|
-| `WebhookEvent` | 1 | Every received delivery (unique `X-GitHub-Delivery`): payload, receipt time, processing state, ignore reason, the issue or PR it is about | 2 (ignore reasons; `externalRef`, added 2026-11-11), 8 (`WAITING_WORKSPACE`), 13 (2026-11-26: `workingStartedAt`, `workingEndedAt`, the wait people feel) |
+| `WebhookEvent` | 1 | Every received delivery (unique `X-GitHub-Delivery`): payload, receipt time, processing state, ignore reason, the issue or PR it is about | 2 (ignore reasons; `externalRef`, added 2026-11-11), 8 (`WAITING_WORKSPACE`; 2026-11-29, spec 8 plan WP3: `parkedAt`, a parked approval), 13 (2026-11-26: `workingStartedAt`, `workingEndedAt`, the wait people feel) |
 | `ExecutionLog` | 4 | One row per LLM call attempt: issue, run, lane, step, provider, model and level (D23), tokens (empty when not reported), prompt sizes, duration, status, error, the prompt and the answer (2026-11-12, spec 4; was "node, tokens, status, confidence, lane, error") | 11 (2026-11-20: one row per model request, with the call id, the turn and three more sizes; after the first row of a call, only its new messages) |
 | `ContextLoad` | 11 | One row per file a step's model got or asked for (2026-11-20): when (call, turn), what (kind, path, commit), why (the model's reason), the outcome, characters, the provider's token count and the bot's estimate | 7 (2026-11-21: the `list_files` and `read_file` tools, kinds `listing` and `repo-file`; no new column) |
 | `Task` | 5 | One row per issue: status (source of truth), the shown status label, current run, run count, session lease, lane-conflict reminder state (2026-11-16) | 13 (2026-11-26: `workingEventId`, the event that shows `bot: working`) |

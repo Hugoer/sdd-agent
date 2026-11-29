@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
@@ -10,6 +11,11 @@ const OWNER_SLASH_NAME =
 // A subset of git's ref rules: no leading or trailing `/`, no `..`, no `//`, no `.lock` ending.
 const BRANCH_NAME =
   /^(?!\/)(?!.*\/$)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[a-z0-9._/-]{1,255}$/i;
+
+// Spec 8 (WGW9, WGW15): the setup command runs without a shell, so no character a shell would read is allowed.
+const SHELL_OPERATOR = /[;|&<>$`'"\n\r]/;
+// Spec 8 (plan WP19): the bot's ignore line `/<name>` needs no escaping with these characters.
+const ENV_FILE_NAME_CHARS = /^[a-z0-9._/-]+$/i;
 
 // LW8: `@langchain/core` ships LangSmith; any of these switches would send every prompt to a third party.
 const tracingOff = z
@@ -28,6 +34,25 @@ function integerFromTo(min: number, max: number) {
     .int(message)
     .min(min, message)
     .max(max, message);
+}
+
+/** Spec 8 (WGW15): checked again at startup against the disk (src/workspace); here only its form. */
+const absolutePath = z
+  .string()
+  .refine((value) => isAbsolute(value), 'must be an absolute path');
+
+/** Spec 8 (WG6, WGW15, plan WP19): a file path inside the worktree: relative, no `..`, not under `.git`. */
+function isEnvFileName(value: string): boolean {
+  if (!ENV_FILE_NAME_CHARS.test(value)) return false;
+  const parts = value.split('/');
+  return parts.every(
+    (part) =>
+      part !== '' &&
+      part !== '.' &&
+      part !== '..' &&
+      // macOS's disk ignores case: `.GIT/x` is `.git/x`.
+      part.toLowerCase() !== '.git',
+  );
 }
 
 function containsPrivateKey(path: string): boolean {
@@ -93,6 +118,36 @@ export const envSchema = z.object({
   SKILL_DISCOVERY_MAX_BYTES: integerFromTo(1024, 1_048_576).default(204_800),
   // Spec 14 (UAW5): an `/approve` asks first when more files than this changed on the base branch, none of them read.
   APPROVAL_LARGE_CHANGE_FILES: integerFromTo(15, 150).default(15),
+  // Spec 8 ("Configuration"): the developer's clone, the folder of the bot's worktrees, the setup command, the
+  // workspace lease, the env file and its name in a worktree. Startup checks them against the disk (WGW15).
+  WORKSPACE_REPO_PATH: absolutePath,
+  WORKSPACE_WORKTREES_PATH: absolutePath,
+  WORKSPACE_SETUP_COMMAND: z
+    .string()
+    .refine(
+      (value) => !SHELL_OPERATOR.test(value),
+      'must be one command and its arguments, with no shell operator (; | & < > $ ` quotes, newlines): it runs without a shell',
+    )
+    .default(''),
+  WORKSPACE_LEASE_SECONDS: z.coerce
+    .number({ error: 'must be an integer of at least 60' })
+    .int('must be an integer of at least 60')
+    .min(60, 'must be an integer of at least 60')
+    .default(300),
+  WORKSPACE_ENV_FILE: z
+    .string()
+    .refine(
+      (value) => value === '' || isAbsolute(value),
+      'must be empty or an absolute path',
+    )
+    .default(''),
+  WORKSPACE_ENV_FILE_NAME: z
+    .string()
+    .refine(
+      isEnvFileName,
+      'must be a relative file path inside the worktree: letters, digits, ".", "_", "-", "/"; no "..", "." or empty part; not under .git',
+    )
+    .default('.env'),
   LANGSMITH_TRACING: tracingOff,
   LANGSMITH_TRACING_V2: tracingOff,
   LANGCHAIN_TRACING: tracingOff,

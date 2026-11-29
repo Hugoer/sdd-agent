@@ -270,6 +270,7 @@ export function storedEvent(
     externalRef: externalRefOf(delivery.payload),
     workingStartedAt: null,
     workingEndedAt: null,
+    parkedAt: null,
     ...overrides,
   };
 }
