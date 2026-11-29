@@ -36,8 +36,12 @@ export class InMemoryRepoProvider implements RepoProvider {
   private nextError: ProviderError | undefined;
   private nextToken = 1;
   private nextNumber = 1;
+  /** Spec 8 (plan WP23): where the bot fetches and pushes; `startApp` points it at the git fixture's bare remote. */
+  remoteUrl: string;
 
-  constructor(readonly repo = 'test-owner/test-repo') {}
+  constructor(readonly repo = 'test-owner/test-repo') {
+    this.remoteUrl = `https://github.com/${repo}.git`;
+  }
 
   // ── seeding ──
 
@@ -84,7 +88,7 @@ export class InMemoryRepoProvider implements RepoProvider {
     return this.call('getPushCredentials', [], () => ({
       authorName: 'test-app[bot]',
       authorEmail: '1+test-app[bot]@users.noreply.github.com',
-      remoteUrl: `https://github.com/${this.repo}.git`,
+      remoteUrl: this.remoteUrl,
       token: `fake-push-token-${this.nextToken++}`,
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     }));

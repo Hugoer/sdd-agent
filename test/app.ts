@@ -27,7 +27,7 @@ import { resetDatabase } from './db.js';
 import { InMemoryIssueProvider } from './fakes/in-memory-issue-provider.js';
 import { InMemoryRepoProvider } from './fakes/in-memory-repo-provider.js';
 import { ScriptedChatModelFactory } from './fakes/scripted-chat-model.factory.js';
-import { testEnv } from './test-env.js';
+import { TEST_GIT_REMOTE, testEnv } from './test-env.js';
 
 /** Stands in for GitHubClient (plan P3): answers the startup steps and sends nothing. */
 class OfflineGitHubClient {
@@ -235,6 +235,8 @@ export async function startApp(options: StartOptions = {}): Promise<TestApp> {
   const issues =
     options.issues ?? new InMemoryIssueProvider(testEnv.TARGET_REPO);
   const repo = options.repo ?? new InMemoryRepoProvider(testEnv.TARGET_REPO);
+  // Spec 8 (plan WP23): the bot's fetch and push reach the git fixture's bare remote, never GitHub.
+  repo.remoteUrl = `file://${TEST_GIT_REMOTE}`;
   const models = options.models ?? new ScriptedChatModelFactory();
   let builder = offlineProviders(
     Test.createTestingModule({ imports: [AppModule] }),

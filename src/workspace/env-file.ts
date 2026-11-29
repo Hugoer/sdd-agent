@@ -50,6 +50,14 @@ export function ignoreLine(envFileName: string): string {
   return `/${envFileName}`;
 }
 
+/** WP20: the bot's ignore file, written at startup; it names the env file even when none is configured. */
+export async function writeIgnoreFile(
+  path: string,
+  envFileName: string,
+): Promise<void> {
+  await writeFile(path, `${ignoreLine(envFileName)}\n`);
+}
+
 /** WP29: the copy at `<worktree>/<name>`, its folders made when nested; readable by the account only (0600). */
 export async function copyEnvFile(
   source: string,

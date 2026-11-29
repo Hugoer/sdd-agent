@@ -29,7 +29,8 @@
     "postinstall": "prisma generate",
     "tunnel": "node --env-file-if-exists=.env scripts/tunnel.mjs",
     "github:smoke": "nest build && node dist/github/smoke/github-smoke.js",
-    "llm:smoke": "nest build && node dist/llm/smoke/llm-smoke.js"
+    "llm:smoke": "nest build && node dist/llm/smoke/llm-smoke.js",
+    "workspace:smoke": "nest build && node dist/workspace/smoke/workspace-smoke.js"
   },
   "dependencies": {
     "@langchain/core": "^1.4.0",

@@ -385,7 +385,9 @@ copy, WP29).
 
 ### Phase 2: The bot's git, proven on the sandbox
 
-- [ ] **Task 5: The run's worktree and the setup command (`WorkspaceService.prepare`)**
+- [x] **Task 5: The run's worktree and the setup command (`WorkspaceService.prepare`)** (done 2026-11-29: the
+  per-test fixture reset in `test/git-fixture.ts`; a program that doesn't exist gets the shell's exit code 127, "command
+  not found"; checked: `npm` ends by the signal on a `SIGTERM`, so a reload is an interruption)
 
 **Description:** `src/workspace/worktrees.service.ts`: a folder's state (none; registered but missing → its own entry
 cleared with `git worktree remove <folder>`, WP36, never a global `prune`; a folder that isn't one of the clone's
@@ -403,13 +405,13 @@ the three timings. `WorkspaceGitModule` (WP21), not yet in `AppModule`. From thi
 the git fixture (WP23).
 
 **Acceptance criteria:**
-- [ ] The worktree's life (integration, the fixture): created at the fetched commit; the env file copied and invisible
+- [x] The worktree's life (integration, the fixture): created at the fetched commit; the env file copied and invisible
   to the bot's status; removed when clean; kept with a changed or a new file; a folder of the run's name that isn't a
   worktree → `workspace-folder`; after an `rm -rf` of the run's folder, its entry cleared and the folder created
   again, while another registered-but-missing worktree of the clone (yours) stays registered.
-- [ ] Your clone untouched: with uncommitted changes on a branch there, its `status`, current branch, `origin/*`,
+- [x] Your clone untouched: with uncommitted changes on a branch there, its `status`, current branch, `origin/*`,
   `FETCH_HEAD`, `.git/config` and `.git/hooks` are the same before and after `prepare` (bytes compared).
-- [ ] The setup command: exit code 0 → `ready`; `false` → `setup-failed`, exit 1, "(no output)" kept as an empty tail;
+- [x] The setup command: exit code 0 → `ready`; `false` → `setup-failed`, exit 1, "(no output)" kept as an empty tail;
   a time limit (a test-only short limit) → `setup-failed`, no exit code; a command that changes a tracked file →
   `setup-changed` with its name; the tail's limits; an env value in the output blanked; the command killed from
   outside with `SIGTERM` (as a `watch` reload does) → `InterruptedError`, never `setup-failed`; with `SIGKILL` → a
@@ -423,7 +425,9 @@ the git fixture (WP23).
 (the fake's `remoteUrl`, WP23), `test/db.ts` (the fixture reset), `test/workspace-prepare.integration.spec.ts` (new).
 **Scope:** M/L (split the setup command into its own commit if it grows).
 
-- [ ] **Task 6: Commit and push as the bot**
+- [x] **Task 6: Commit and push as the bot** (done 2026-11-29: a refused push is `workspace-push` with GitHub's short
+  reason (`fetch first`, `protected branch hook declined`), the network transient; the push scan reads the diff with
+  `--no-ext-diff --no-textconv`, so a configured diff tool never hides a line)
 
 **Description:** `WorkspaceService.commit(folder, { branch, message })`: `switch -c <branch>` when the folder has no
 branch yet (WG9: the first commit creates it), `add -A` with the bot's ignore file, refuses a commit whose staged files
@@ -435,17 +439,20 @@ scanned with spec 4's scanner and the env values → a find refuses the push nam
 `branchName(issue, run, title)` and `runCommand(folder, program, args)` on the service (spec 9's surface).
 
 **Acceptance criteria:**
-- [ ] Integration (the fixture's bare remote): author and committer are `test-app[bot]` with spec 3's noreply email;
+- [x] Integration (the fixture's bare remote): author and committer are `test-app[bot]` with spec 3's noreply email;
   the branch appears at the first commit; a `.gitignore` with `!.env` → the commit refused, nothing committed (**row
   E3's test**); push refused for `main`, for `feature/x`, for a diff with a test secret, for a diff holding an env
   value; an accepted push lands on the bare remote; nothing is ever forced (a non-fast-forward is refused by git and
   surfaced as an error).
-- [ ] `push`'s refusal message names the kinds and no value (a unit test on the message).
+- [x] `push`'s refusal message names the kinds and no value (a unit test on the message).
 
 **Verification:** the new suite; the four commands. **Dependencies:** T5. **Files:** `src/workspace/workspace.service.ts`
 (+ spec), `test/workspace-commit.integration.spec.ts` (new). **Scope:** S.
 
-- [ ] **Task 7: The startup checks**
+- [x] **Task 7: The startup checks** (done 2026-11-29: one git call reads every setting the checks need; the worktrees
+  folder is checked before it is made, so a refused path leaves nothing behind; Hugo's `npm run dev` started with his
+  `.env` and printed `workspace: git 2.50.1 · clone …/sdd-agent-sandbox (Hugoer/sdd-agent-sandbox) · worktrees
+  …/sdd-agent-worktrees · kept: none`)
 
 **Description:** `src/workspace/workspace-startup.ts` (WGW15, WP22): git 2.32 or newer; `WORKSPACE_REPO_PATH` a git
 working tree, not bare, one remote is `TARGET_REPO` (HTTPS or SSH form), no rerouting setting; `WORKSPACE_WORKTREES_PATH`
@@ -454,18 +461,19 @@ the ignore file written (WP20); then the startup line (git version, clone and re
 `WorkspaceStartupError` in `main.ts`. `WorkspaceGitModule` joins `AppModule` (so every start runs the checks).
 
 **Acceptance criteria:**
-- [ ] Each refusal (integration, a throwaway folder per case): not a git repo; a bare repo; a clone whose remotes don't
+- [x] Each refusal (integration, a throwaway folder per case): not a git repo; a bare repo; a clone whose remotes don't
   include `TARGET_REPO`; each rerouting setting (`url.git@github.com:.insteadOf https://github.com/`, a
   `pushInsteadOf`, an `http.https://github.com/.extraheader`, `http.sslVerify false`); the worktrees folder inside the
   clone, inside another working tree; a missing env file; each message names the setting.
-- [ ] The fixture passes; the startup line lists a kept worktree by name, or "kept: none".
+- [x] The fixture passes; the startup line lists a kept worktree by name, or "kept: none".
 
 **Verification:** the new suite; the four commands; my instance on port 3101 with the test database starts with your
 `.env` and prints the line. **Dependencies:** T5. **Files:** `src/workspace/workspace-startup.ts` (+ spec),
 `src/workspace/workspace-git.module.ts`, `src/app.module.ts`, `src/main.ts`,
 `test/workspace-startup.integration.spec.ts` (new). **Scope:** M.
 
-- [ ] **Task 8: `npm run workspace:smoke`**
+- [x] **Task 8: `npm run workspace:smoke`** (done 2026-11-29: the lease service built here (see Files); the smoke reads
+  your clone outside the runner with WGW8's environment and `GIT_OPTIONAL_LOCKS=0`, so `git status` never writes your index)
 
 **Description:** `src/workspace/smoke/workspace-smoke.ts` (a Nest application context with config, Prisma,
 `GitHubModule`, `SecretScanModule`, `WorkspaceGitModule`; no worker, no HTTP) and `run-workspace-smoke.ts` (the steps,
@@ -476,18 +484,23 @@ or the worktree, the clone unchanged, `git config --global user.name` unchanged;
 released; the commit URL and the two delete commands printed (never run). `package.json` script.
 
 **Acceptance criteria:**
-- [ ] The unit test: the `PASS` lines in order; `--branch main` and `--branch feature/x` refused with no git call; a
+- [x] The unit test: the `PASS` lines in order; `--branch main` and `--branch feature/x` refused with no git call; a
   live job holding the workspace → refused.
-- [ ] The smoke's code never calls `git branch -D`, `push --delete` or `--force` (a unit test on the runner's calls).
+- [x] The smoke's code never calls `git branch -D`, `push --delete` or `--force` (a unit test on the runner's calls).
 
 **Verification:** `npx vitest run src/workspace/smoke`; the four commands. **Dependencies:** T6, T7. **Files:**
 `src/workspace/smoke/workspace-smoke.ts`, `run-workspace-smoke.ts` (+ spec), `package.json`. **Scope:** S.
+2026-11-29 (build, Hugo's choice): the smoke takes the workspace lease, so `src/workspace/workspace-lease.service.ts`
+(claim, renew, release, `hold()`; WP15's "free") is built here, with `test/workspace-lease.integration.spec.ts`, not in
+T13; T13 uses it.
 
 ### Checkpoint 2: after T5–T8
 
-- [ ] The four commands green. **E3** ticked (T6's test).
-- [ ] **Sandbox, in this order** (my instance on port 3101 with the test database, so your `npm run dev` stays up; your
-  OK for touching your clone's `.git/config` in S7, with a backup):
+- [x] The four commands green. **E3** ticked (T6's test).
+- [x] **Sandbox, in this order** (my instance on port 3101 with the test database, so your `npm run dev` stays up; your
+  OK for touching your clone's `.git/config` in S7, with a backup): 2026-11-29: S4, S1–S3, S5, S6, M1 and M2 passed
+  (the spec's matrix has what each printed); S7 passed too, run by Claude with Hugo's OK (the paste-ready block had
+  left no trace): refused naming the setting, the copy put back byte for byte.
   1. **S4:** `WORKSPACE_WORKTREES_PATH` pointing at a folder that doesn't exist → created; the startup line names it,
      "kept: none".
   2. **S1, S2, S3, S5, S6:** one start per bad value (a plain folder; this bot repo; the worktrees folder inside the
@@ -501,7 +514,7 @@ released; the commit URL and the two delete commands printed (never run). `packa
      build (T20, your OK).
   5. **M2:** `npm run workspace:smoke -- --branch main` → refused before git runs; `git ls-remote` shows `main`
      unchanged.
-- [ ] You review and commit; you may restart `npm run dev`.
+- [x] You review and commit; you may restart `npm run dev`. (2026-11-29: Hugo reviewed; Claude committed at his request.)
 
 ### Phase 3: The router and the coding worker, with no workspace handler yet (nothing changes on GitHub)
 
@@ -624,7 +637,8 @@ usage unchanged), `test/coding-worker.integration.spec.ts` (new). **Scope:** M.
 - [ ] **Task 13: The workspace job: the lease, the rows, the handler, the hooks**
 
 **Description:** `src/workspace/workspace-lease.service.ts` (WGW3, WP15: claim, renew every third of
-`WORKSPACE_LEASE_SECONDS`, release; "held by a live job"). `src/workspace/workspace-jobs.store.ts` (the only writer of
+`WORKSPACE_LEASE_SECONDS`, release; "held by a live job"; 2026-11-29: built in T8 for the smoke, here only used by the
+hooks). `src/workspace/workspace-jobs.store.ts` (the only writer of
 `workspace_jobs`, WP14; every end write `WHERE ended_at IS NULL`). `src/workspace/workspace.handler.ts` `claim`:
 without `workspaceTurn` → continue the event's open row when it never took the workspace, else a new row (WGW17, WP13),
 `WS_QUEUED` (the queued comment comes in T16); with it → `working()` (WG8),

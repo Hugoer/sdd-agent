@@ -18,6 +18,7 @@ import { WorkspaceError } from '../contracts/workspace-error.js';
 import {
   fetchFailure,
   GitError,
+  pushFailure,
   GitRefusedError,
   GitRunner,
   type GitPlace,
@@ -89,7 +90,8 @@ const ISOLATION = [
   `core.excludesFile=${join(worktrees, '.sdd-agent-ignore')}`,
 ];
 const URL = 'https://github.com/test-owner/test-repo.git';
-const TOKEN = 'ghs_unitTestToken0123456789abcdefABCDEF';
+// Token-shaped, so built at run time, never written as a literal (as in the scanner's spec).
+const TOKEN = ['gh', 's_', 'unitTestToken0123456789abcdefABCDEF'].join('');
 const FETCH = [
   'fetch',
   '--no-tags',
@@ -475,5 +477,44 @@ describe('fetchFailure (WP17, the plan’s git probe texts)', () => {
       'main',
     );
     expect(error.message).not.toContain('/Users');
+  });
+});
+
+describe('pushFailure (WGW7, WGW26)', () => {
+  const failed = (stderr: string, timedOut = false) =>
+    new GitError(['push'], timedOut ? null : 1, stderr, timedOut);
+
+  it.each([
+    [
+      " ! [rejected]        agent/x -> agent/x (fetch first)\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+      "GitHub refused the bot's push of `agent/x` (fetch first)",
+    ],
+    [
+      ' ! [rejected]        agent/x -> agent/x (non-fast-forward)',
+      "GitHub refused the bot's push of `agent/x` (non-fast-forward)",
+    ],
+    [
+      ' ! [remote rejected] agent/x -> agent/x (protected branch hook declined)',
+      "GitHub refused the bot's push of `agent/x` (protected branch hook declined)",
+    ],
+    [
+      "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+      "GitHub refused the bot's push of `agent/x`",
+    ],
+  ])('a refusal → permanent workspace-push: %s', (stderr, message) => {
+    const error = pushFailure(failed(stderr), 'agent/x');
+    expect(error).toBeInstanceOf(WorkspaceError);
+    expect(error).toMatchObject({ code: 'workspace-push', message });
+  });
+
+  it('the network → transient', () => {
+    const error = pushFailure(
+      failed(
+        "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com",
+      ),
+      'agent/x',
+    );
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ kind: 'transient' });
   });
 });

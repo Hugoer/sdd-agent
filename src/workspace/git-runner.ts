@@ -295,6 +295,38 @@ export function fetchFailure(error: unknown, base: string): Error {
   );
 }
 
+/** How GitHub (or git, for a non-fast-forward) refuses a push: never retried, the bot never forces (WGW7). */
+const PUSH_REFUSED = [
+  /\[(remote )?rejected\]/,
+  /could not read Username/i,
+  /Repository not found/i,
+  /returned error: 40[34]/i,
+  /Authentication failed/i,
+  /Invalid username or token/i,
+];
+
+/**
+ * WGW26: a refused push → permanent `workspace-push` with GitHub's short reason (`non-fast-forward`, `protected
+ * branch hook declined`); anything else (the network, a time-out) → transient.
+ */
+export function pushFailure(error: unknown, branch: string): Error {
+  if (!(error instanceof GitError))
+    return error instanceof Error ? error : new Error(String(error));
+  if (!error.timedOut && PUSH_REFUSED.some((text) => text.test(error.stderr))) {
+    const reason = /\[(?:remote )?rejected\][^(\n]*\(([^)\n]{1,200})\)/.exec(
+      error.stderr,
+    )?.[1];
+    return new WorkspaceError(
+      'workspace-push',
+      `GitHub refused the bot's push of \`${branch}\`${reason ? ` (${reason})` : ''}`,
+    );
+  }
+  return new ProviderError(
+    `the bot's push of \`${branch}\` to GitHub failed (the network or GitHub)`,
+    'transient',
+  );
+}
+
 /** `config --get`, `--get-all` or `--get-regexp` (with `--null`, `--show-origin`, `--name-only`): reads only. */
 function checkConfigRead(rest: readonly string[]): void {
   const modes = rest.filter((a) =>

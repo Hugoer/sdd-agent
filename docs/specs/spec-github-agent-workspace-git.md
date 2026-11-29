@@ -1155,24 +1155,39 @@ and two replies inside one wait); the first two run as one sequence of three app
 time, and `#F`'s model call would hold the replies behind it); the cancel and `kill -9` rows get an approval waiting
 with `/retry`s of stopped runs. The env file's commit row ticks with its test (Checkpoint 2).
 
-**Startup**
-- [ ] `WORKSPACE_REPO_PATH` → a folder that isn't a git repo → the app doesn't start; one line names
-  `WORKSPACE_REPO_PATH`.
-- [ ] `WORKSPACE_REPO_PATH` → this bot repo → the app doesn't start: no remote of it is `Hugoer/sdd-agent-sandbox`.
-- [ ] `WORKSPACE_WORKTREES_PATH` inside the sandbox clone, or inside this repo → the app doesn't start, naming it.
-- [ ] `WORKSPACE_WORKTREES_PATH` → a folder that doesn't exist → created; the startup line names it, "kept: none".
-- [ ] `WORKSPACE_SETUP_COMMAND="npm ci && echo hi"` → the app doesn't start ("no shell operators").
-- [ ] `WORKSPACE_ENV_FILE` → a missing file, or `WORKSPACE_ENV_FILE_NAME=../x` → the app doesn't start, naming it.
-- [ ] Copy the sandbox clone's `.git/config` aside; add `url.git@github.com:.insteadOf https://github.com/` to it → the
+**Startup** (2026-11-29, Checkpoint 2: Claude's instance on port 3101 with the test database and Hugo's `.env`, one
+start per value)
+- [x] `WORKSPACE_REPO_PATH` → a folder that isn't a git repo → the app doesn't start; one line names
+  `WORKSPACE_REPO_PATH`. ("… isn't a git working tree: it has no .git folder", exit code 1.)
+- [x] `WORKSPACE_REPO_PATH` → this bot repo → the app doesn't start: no remote of it is `Hugoer/sdd-agent-sandbox`.
+  ("…: none of its remotes is TARGET_REPO (Hugoer/sdd-agent-sandbox); is it the clone of the right repo?")
+- [x] `WORKSPACE_WORKTREES_PATH` inside the sandbox clone, or inside this repo → the app doesn't start, naming it.
+  ("… is inside the clone (WORKSPACE_REPO_PATH) …", "… is inside the git working tree /Users/891944/Projects/sdd-agent
+  …"; neither folder was created.)
+- [x] `WORKSPACE_WORKTREES_PATH` → a folder that doesn't exist → created; the startup line names it, "kept: none".
+  (`…/sdd-agent-worktrees-s4`, created with the bot's ignore file; removed after the row.)
+- [x] `WORKSPACE_SETUP_COMMAND="npm ci && echo hi"` → the app doesn't start ("no shell operators"). (The schema's
+  "Invalid environment configuration: - WORKSPACE_SETUP_COMMAND: must be one command … with no shell operator …".)
+- [x] `WORKSPACE_ENV_FILE` → a missing file, or `WORKSPACE_ENV_FILE_NAME=../x` → the app doesn't start, naming it.
+  ("WORKSPACE_ENV_FILE (…) isn't a readable file"; the schema refuses `../x` naming `WORKSPACE_ENV_FILE_NAME`.)
+- [x] Copy the sandbox clone's `.git/config` aside; add `url.git@github.com:.insteadOf https://github.com/` to it → the
   app doesn't start, naming the setting. Put the copy back (2026-11-27, review: `git config --unset` leaves an empty
-  section, which the byte check under "Invariants" would flag).
+  section, which the byte check under "Invariants" would flag). (2026-11-29, run by Claude with Hugo's OK: "… has the
+  git setting `url.git@github.com:.insteadof`, which would reroute the bot's fetch or push (WG13) …", exit code 1;
+  the copy put back, `shasum` `47678b91…` before and after.)
 
 **The smoke (WG7)**
-- [ ] `npm run workspace:smoke` → PASS lines; on GitHub the branch `smoke/workspace-<time>` has one commit whose
+- [x] `npm run workspace:smoke` → PASS lines; on GitHub the branch `smoke/workspace-<time>` has one commit whose
   author is the App (`<app>[bot]`, its avatar); no `extraheader` in the clone; the clone's status, branch and
   `origin/main` are the same before and after; the smoke's folder is gone; `git config --global user.name` unchanged.
-  The branch is deleted afterwards (by you, or me with your OK).
-- [ ] `npm run workspace:smoke -- --branch main` → refused before git runs; `git ls-remote` shows `main` unchanged.
+  The branch is deleted afterwards (by you, or me with your OK). (2026-11-29, Checkpoint 2: every line `PASS`;
+  `smoke/workspace-20261129-180817` has one commit, `dea323e` on `main`'s `cee239d`, author and committer
+  `sdd-agent-app[bot] <354930466+sdd-agent-app[bot]@users.noreply.github.com>`, GitHub user type Bot with the App's
+  avatar, unsigned, one file `.sdd-agent-smoke/20261129-180817.md`; the clone clean on `main`, `origin/main` and the
+  `.git/config` checksum the same, `user.name` still `hugo`. The branch's deletion waits for T20.)
+- [x] `npm run workspace:smoke -- --branch main` → refused before git runs; `git ls-remote` shows `main` unchanged.
+  (2026-11-29: "FAIL branch: main isn't a smoke/ branch …", exit code 1, before the app context starts; `feature/x`
+  the same; GitHub's `main` still `cee239d`.)
 
 **A coding job, until spec 9 (WG4, WG5, WG8, WGW11)**
 - [ ] With uncommitted changes on a branch `wip` in your clone: `#A` (`code-only`) `/approve` on "Ready to code" →
@@ -1239,8 +1254,9 @@ code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, rev
   folder shows `?? .env` (the sandbox doesn't ignore it); the job still counts the folder as clean, reaches the
   `code` stop and removes the folder, the copy with it (2026-11-27, review: the failing command left no moment to
   look).
-- [ ] `npm run test:integration` → the test "a commit holding the env file is refused" (a `.gitignore` with `!.env`)
-  passes.
+- [x] `npm run test:integration` → the test "a commit holding the env file is refused" (a `.gitignore` with `!.env`)
+  passes. (2026-11-29, Checkpoint 2: `test/workspace-commit.integration.spec.ts`, "refuses a commit that would hold the
+  env file (a .gitignore with !.env): nothing committed (matrix E3)"; also with no env file configured, WP20.)
 
 **Invariants**
 - [ ] `node scripts/workspace-git-invariants.mjs <issues>` → every check PASS; with one row's `ended_at` edited to
