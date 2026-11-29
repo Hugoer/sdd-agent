@@ -820,3 +820,39 @@ describe('IntakeService.answerComments (spec 6, GMW1)', () => {
     );
   });
 });
+
+describe('IntakeService.reread (spec 8, plan WP2: an approval’s turn in the coding worker)', () => {
+  it('a stored /approve → its input, with no access lookup: it keeps the access it had when handed off', async () => {
+    const { issues, intake } = setup();
+    issues.setAccessLevel(HUMAN, 'none'); // lost Write while the approval waited
+    const event = storedEvent(
+      issueCommentCreated({ number: 12, issueId: 555, body: '/approve' }),
+    );
+
+    const result = intake.reread(event);
+
+    expect(result).toMatchObject({
+      outcome: 'accepted',
+      input: { type: 'APPROVE', sender: HUMAN },
+    });
+    expect(issues.calls.map(({ method }) => method)).toEqual([]);
+    await expect(intake.intake(event)).resolves.toMatchObject({
+      outcome: 'ignored',
+    });
+  });
+
+  it('a payload the rules would ignore → that reason, with no GitHub call', () => {
+    const { issues, intake } = setup();
+
+    expect(intake.reread(storedEvent(ping()))).toEqual({
+      outcome: 'ignored',
+      reason: 'ping',
+    });
+    expect(
+      intake.reread(
+        storedEvent(issueCommentCreated({ number: 12, sender: BOT_LOGIN })),
+      ),
+    ).toEqual({ outcome: 'ignored', reason: 'own-event' });
+    expect(issues.calls).toEqual([]);
+  });
+});

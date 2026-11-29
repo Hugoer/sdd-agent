@@ -12,8 +12,9 @@ import {
 } from '../contracts/issue-provider.js';
 import { ProviderError } from '../contracts/provider-error.js';
 import type { WorkflowInput } from '../contracts/workflow-input.js';
-import type { ProcessResult } from '../events/event-processor.js';
+import type { ProcessPass, ProcessResult } from '../events/event-processor.js';
 import { EventsService } from '../events/events.service.js';
+import { isFinalFailure } from '../events/failure-rule.js';
 import type { Run, Task, WebhookEvent } from '../generated/prisma/client.js';
 import {
   decide,
@@ -88,6 +89,8 @@ interface Job {
   retryWritten: boolean;
   /** Spec 13 (plan FP6): `working()` already ran in this job (each worker attempt is a new job). */
   workingShown: boolean;
+  /** Spec 8 (WGW3): an approval's turn in the coding worker (it holds the workspace lease). */
+  workspaceTurn: boolean;
 }
 
 @Injectable()
@@ -109,6 +112,7 @@ export class RouterService {
   async route(
     event: WebhookEvent,
     input: WorkflowInput,
+    pass: ProcessPass,
   ): Promise<ProcessResult> {
     if (input.type === 'PR_UPDATED') {
       // RLW6: spec 9 maps a bot PR to its issue; until then no task is found for it.
@@ -130,19 +134,27 @@ export class RouterService {
       },
       retryWritten: false,
       workingShown: false,
+      workspaceTurn: pass.workspaceTurn,
     };
     const result = await this.leases.withLease(job.lease, async () => {
       try {
         const outcome = await this.handle(job);
+        // Spec 8 (WGW1): handed to the coding worker, or parked: not finished, so its wait and its sign go on.
+        if (outcome.status === 'WAITING_WORKSPACE') return outcome;
         // Spec 13 (BFW3, plan FP7): finished for good: the sign comes off last of the event's writes.
         await this.events.workingEnded(event.id);
         await this.sign.end(targetOf(job), event.id);
         return outcome;
       } catch (error) {
-        throw markError(
+        const marked = markError(
           job.retryWritten ? afterRetryWrite(error) : error,
           job.mark,
         );
+        // Spec 8 (WGW25): a final failure's stop is written while the job still holds the lease, so another event
+        // of the issue waiting for it can't take it first; the failure hook runs anyway, as a backup.
+        if (isFinalFailure(marked, event.attempts))
+          await this.stopInsideJob(job, marked);
+        throw marked;
       }
     });
     if (!result.claimed) {
@@ -181,9 +193,31 @@ export class RouterService {
       }
     });
     if (!result.claimed) {
-      // Plan P10: only with two instances on one database; a redelivery runs the event again.
+      // Spec 8 (WGW25): the job wrote the stop and took the sign down before it released the lease; this hook is
+      // the backup, and another event of the issue holds the lease now.
+      this.logger.warn(
+        `task ${mark.taskId}: the session lease is taken, so the failure hook of event ${event.deliveryId} did nothing more (the job wrote its stop, if it had one)`,
+      );
+    }
+  }
+
+  /**
+   * Spec 8 (WGW25, plan WP35): inside the job's lease, the stop as the failure hook would write it, then the sign
+   * taken down. Each step's own error is logged and never hides the original failure, which the caller rethrows.
+   */
+  private async stopInsideJob(job: Job, error: unknown): Promise<void> {
+    try {
+      await this.stopOnFailure(job.event, error, job.mark, job.lease);
+    } catch (stopError) {
       this.logger.error(
-        `task ${mark.taskId}: the session lease is taken, so event ${event.deliveryId} stays FAILED without a stop`,
+        `${job.tag} the failure's stop wasn't written in the job (the failure hook tries again): ${messageOf(stopError)}`,
+      );
+    }
+    try {
+      await this.sign.end(targetOf(job), job.event.id);
+    } catch (signError) {
+      this.logger.error(
+        `${job.tag} bot: working stays for the failure hook: ${messageOf(signError)}`,
       );
     }
   }
@@ -302,6 +336,7 @@ export class RouterService {
           open: details.open,
         }),
         shownStatus,
+        workspaceTurn: job.workspaceTurn,
       },
       run,
       description: details.description,
@@ -415,9 +450,16 @@ export class RouterService {
         return ignored(reason);
       }
       case 'wait-workspace':
-        // Row 21: spec 8 adds it (the `WAITING_WORKSPACE` event status) with the workspace handler, the only
-        // source of `WS_BUSY`; until then no handler can return it.
-        throw new Error('row 21 (WS_BUSY) needs spec 8');
+        // Row 21 (spec 8, WGW1): the workspace handler handed the approval to the coding worker.
+        this.logger.log(`${job.tag} waits for the coding worker`);
+        return { status: 'WAITING_WORKSPACE' };
+      case 'park':
+        // Row 40 (WG12, plan WP3): written here, under the issue's lease, so a later `/retry` finds the mark.
+        await this.events.park(job.event.id);
+        this.logger.log(
+          `${job.tag} approval parked: run ${requireRun(routing).number} is stopped (a /retry releases it)`,
+        );
+        return { status: 'WAITING_WORKSPACE', parked: true };
       case 'stay-failed':
         // The failure hook's answer to a FAILED input (failed()), never an event's action.
         throw new Error('stay-failed is not an event action');
@@ -591,7 +633,8 @@ export class RouterService {
 
   /**
    * Spec 7 (R2, plan P26): the gate's verdict on an `/approve` in `spec-review` or `ready-for-dev` with a run, on an
-   * open issue (spec 5 answers a closed one first, RL19); null for every other event.
+   * open issue (spec 5 answers a closed one first, RL19); null for every other event. Spec 8 (row 37, plan WP8):
+   * in `executing` too, keeping only `done` (any other verdict keeps row 36's reply, word for word).
    */
   private async approvalOf(job: Job, routing: Routing) {
     const { state, run } = routing;
@@ -601,16 +644,18 @@ export class RouterService {
       !state.open ||
       (state.status !== 'spec-review' &&
         state.status !== 'plan-review' &&
-        state.status !== 'ready-for-dev')
+        state.status !== 'ready-for-dev' &&
+        state.status !== 'executing')
     )
       return null;
-    return this.registry.gate().verdict({
+    const verdict = await this.registry.gate().verdict({
       task: { id: job.lease.taskId, ref: job.ref },
       run: stepRunOf(run),
       input: job.input,
       lease: job.lease,
       status: state.status,
     });
+    return state.status === 'executing' && verdict !== 'done' ? null : verdict;
   }
 
   /** One handler call (plan P4); an unregistered handler throws StepNotBuiltError (RL1). */
@@ -635,6 +680,7 @@ export class RouterService {
       statusBeforeStop: run.statusBeforeStop as TaskStatus | null,
       approval: routing.state.approval,
       working: () => this.working(job),
+      workspaceTurn: job.workspaceTurn,
     });
     job.mark.step = waitingStep(routing.state.status, runLane(run));
     return outcome ?? null;
@@ -714,6 +760,8 @@ function stateOf(
     laneConflictLanes: task.laneConflictLanes as Lane[],
     // Asked of spec 7's gate only for an /approve in review (handle()).
     approval: null,
+    // Spec 8: set by the coding worker's pass (plan T11); the normal worker's is never a turn.
+    workspaceTurn: false,
   };
 }
 

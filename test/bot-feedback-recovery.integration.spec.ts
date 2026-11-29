@@ -273,7 +273,9 @@ describe('the startup sweep (spec 13 BFW10)', () => {
     return { id: row.id, ref, tag: `#${number}` };
   }
 
-  async function event(status: 'DONE' | 'FAILED' | 'PENDING' | 'PROCESSING') {
+  async function event(
+    status: 'DONE' | 'FAILED' | 'PENDING' | 'PROCESSING' | 'WAITING_WORKSPACE',
+  ) {
     return seed.prisma.webhookEvent.create({
       data: {
         deliveryId: newDeliveryId(),
@@ -334,6 +336,22 @@ describe('the startup sweep (spec 13 BFW10)', () => {
     );
     expect(summary()[0]).toContain(
       '0 working labels removed, 1 left for its event',
+    );
+  });
+
+  it('spec 8 (WGW21): a mark on a WAITING_WORKSPACE approval → left: its coding pass ends it', async () => {
+    const waiting = await event('WAITING_WORKSPACE');
+    const { id, ref, tag } = await task({
+      workingEventId: waiting.id,
+      labels: ['status: ready-for-dev', 'bot: working'],
+    });
+
+    await restart();
+
+    expect(issues.labelsOf(ref)).toContain('bot: working');
+    expect(await markOf(id)).toBe(waiting.id);
+    expect(logs).toContain(
+      `${tag} working label left for event ${waiting.deliveryId} (pending)`,
     );
   });
 

@@ -518,7 +518,9 @@ T13; T13 uses it.
 
 ### Phase 3: The router and the coding worker, with no workspace handler yet (nothing changes on GitHub)
 
-- [ ] **Task 9: `decide()` and the stop causes**
+- [x] **Task 9: `decide()` and the stop causes** (done 2026-11-29: `WORK_RESULT_STOPS` keys `WS_SETUP_FAILED` and
+  `WS_SETUP_CHANGED` by cause; on a turn a stopped run parks before the closed check, so a closed issue with a stopped
+  run parks too)
 
 **Description:** Pure code. `StepOutcome`: `WS_QUEUED` (was `WS_BUSY`), `WS_DIRTY { body }` (retryable),
 `WS_SETUP_FAILED { cause: 'workspace-setup' | 'workspace-setup-changed'; body }` (retryable), `WS_CLAIMED`.
@@ -532,17 +534,19 @@ false) and the two setup causes with their reasons; `workResultStop` reads it. `
 in behavior: `stateOf()` sets `workspaceTurn: false`, `act()` gets a `park` case that throws until T11 (review).
 
 **Acceptance criteria:**
-- [ ] One named test per row: 21 (`WS_QUEUED` → `wait-workspace`), 22 and 41 (retryable work-result stops), 37 (the
+- [x] One named test per row: 21 (`WS_QUEUED` → `wait-workspace`), 22 and 41 (retryable work-result stops), 37 (the
   last approval's `/approve` in `executing` → `ready-for-dev` + claim; another verdict → row 36), 38, 39, 40 (only with
   `workspaceTurn`; without it an `APPROVE` on a closed issue still gets RL19's reply, one with no run row 5's), and
   `/retry` accepted after a `WS_DIRTY` or `WS_SETUP_FAILED` stop.
-- [ ] The rows of "`decide()`" above pass.
+- [x] The rows of "`decide()`" above pass.
 
 **Verification:** `npx vitest run src/workflow`; the four commands. **Dependencies:** T4 (the error class). **Files:**
 `src/workflow/decide.ts` (+ spec), `src/workflow/stop-cause.ts` (+ spec), `src/workflow/router.service.ts` (two
 lines). **Scope:** S.
 
-- [ ] **Task 10: A final failure's stop inside the job (WGW25)**
+- [x] **Task 10: A final failure's stop inside the job (WGW25)** (done 2026-11-29: the hook that can't claim the lease now
+  logs "did nothing more" as a warning, not an error; an `InterruptedError` in the normal worker retries with the last
+  backoff, 30 s; removing the in-job stop makes the suite's first test fail)
 
 **Description:** `src/events/failure-rule.ts`: `MAX_ATTEMPTS`, `BACKOFF_MS`, `isFinalFailure(error, attempts)` (spec 3
 and 4's rule, moved from `events.worker.ts` unchanged, plus: an `InterruptedError` is never final, review); the worker
@@ -552,18 +556,20 @@ hook still runs and finds the run already stopped (one log line), and keeps inta
 13's sign.
 
 **Acceptance criteria:**
-- [ ] Integration: a permanent error in a handler while another event of the issue is due → the stop comment and
+- [x] Integration: a permanent error in a handler while another event of the issue is due → the stop comment and
   `needs-human` are written before the lease is released, and `bot: working` is off (a spy makes the hook's own claim
   fail: both are there anyway); a transient error on attempts 1 and 2 stops nothing; the third stops once; an
   `InterruptedError` on the third attempt stops nothing; a `/retry`'s and a stale event's failures stop nothing (RL13,
   P2).
-- [ ] `test/worker.integration.spec.ts` unchanged and green.
+- [x] `test/worker.integration.spec.ts` unchanged and green.
 
 **Verification:** `npx vitest run src/events`, the router suites; the four commands. **Dependencies:** T9. **Files:**
 `src/events/failure-rule.ts` (+ spec), `src/events/events.worker.ts`, `src/workflow/router.service.ts`,
 `test/router-failure.integration.spec.ts` (new). **Scope:** S. **Dependencies:** also T5 (`InterruptedError`).
 
-- [ ] **Task 11: The hand-off's plumbing: `workspaceTurn`, the results, the normal worker, the gate**
+- [x] **Task 11: The hand-off's plumbing: `workspaceTurn`, the results, the normal worker, the gate** (done
+  2026-11-29: row 38 needed no router code, the existing `stop` case takes a failure-kind stop; `startApp({ workspace })`
+  registers a scripted handler until T13)
 
 **Description:** `StepContext.workspaceTurn` (and `CancelContext`'s `Omit`); `route(event, input, pass)`, the job
 carries `workspaceTurn` into `decide()`'s state and every `StepContext`; `approvalOf()` asks the gate in `executing`
@@ -576,14 +582,14 @@ event finished for good (not for these); row 38's stop through `NeedsHumanServic
 worker writes `WAITING_WORKSPACE` (WP9).
 
 **Acceptance criteria:**
-- [ ] Integration with a scripted `workspace` handler (`startApp({ workspace: scripted })`): `WS_QUEUED` → the event
+- [x] Integration with a scripted `workspace` handler (`startApp({ workspace: scripted })`): `WS_QUEUED` → the event
   `WAITING_WORKSPACE`, `attempts` 0, no `processed_at`, no sign change, the handler saw `workspaceTurn: false`; in
   `executing`, the last approval's `/approve` (re-queued by `/retry` of a scripted stop) → `ready-for-dev`, then the
   claim, NO "has nothing to approve" reply; another `/approve` there → row 36's reply, word for word as today
   (`test/documents-replies.integration.spec.ts:213–232` green).
-- [ ] `IntakeService.reread`: a stored `/approve` → its input with no `getAccessLevel` call; a payload intake would
+- [x] `IntakeService.reread`: a stored `/approve` → its input with no `getAccessLevel` call; a payload intake would
   ignore → that reason.
-- [ ] The rows of "The router's types" and "The gate" above pass.
+- [x] The rows of "The router's types" and "The gate" above pass.
 
 **Verification:** `npx vitest run src/workflow src/intake src/documents`, the router suites; the four commands.
 **Dependencies:** T3, T9, T10. **Files:** `src/workflow/step-handler.registry.ts`, `router.service.ts`,
@@ -593,7 +599,10 @@ option: until T13 no module provides a `workspace` handler, so a scripted one is
 T13 switches the option to override `WorkspaceHandler`, the suites' usage unchanged),
 `test/router-workspace.integration.spec.ts` (new). **Scope:** M (small edits in many files).
 
-- [ ] **Task 12: The coding worker's loop**
+- [x] **Task 12: The coding worker's loop** (done 2026-11-30: a coding pass's failures take the normal worker's
+  `fail()`, so a provider's `retryAfterSeconds` counts there too; a shutdown that begins during a claim puts the event
+  back before `take()`; a hand-off inside a turn fails like an error; `startApp({ codingHooks })` registers the hooks
+  with the worker directly until T13)
 
 **Description:** `src/events/coding-job-hooks.ts` (WP10); `EventsWorker.registerCodingHooks()`; the coding loop
 (WP11, WP12): `drainCodingOnce()` claims the oldest due `WAITING_WORKSPACE` row with `parked_at` null, `take()`,
@@ -606,17 +615,18 @@ to `WAITING_WORKSPACE` (the attempt taken back), `finish(back)`. The startup lin
 `WAITING_WORKSPACE` as unfinished (WGW21; moved here from T17, review).
 
 **Acceptance criteria:**
-- [ ] Unit (stub database, stub hooks): the order reset → recovery hook → both loops' first claims; no hooks → no
+- [x] Unit (stub database, stub hooks): the order reset → recovery hook → both loops' first claims; no hooks → no
   coding claim and the line `coding worker: none registered`; a refused `take` → the row back unchanged and the drain
   ends.
-- [ ] Integration (a scripted processor and scripted hooks): oldest `received_at` first, a parked row skipped; an older
+- [x] Integration (a scripted processor and scripted hooks): oldest `received_at` first, a parked row skipped; an older
   row not yet due holds the queue (a younger due row isn't taken until the older one ran, WP32); `DONE`/`IGNORED` final; `WAIT` → back after the delay, attempt taken back; parked → `parked_at` set;
   transient → back with 5 s, then 30 s, the third `FAILED` with the failure hook; an `InterruptedError` → back now,
   never `FAILED`; `finish` once per pass with the right `end`; the processor saw `workspaceTurn: true`; the reset sends
   the hooks' holder back to `WAITING_WORKSPACE` only while `PROCESSING` (a `DONE` holder stays `DONE`) and the rest to
   `PENDING`; with the polling loop, a shutdown during a pass that waits on `abort()` ends within a second and leaves the
   row `WAITING_WORKSPACE`.
-- [ ] `src/events/events.worker.spec.ts` and `test/worker.integration.spec.ts` unchanged and green; the rows of "The
+- [x] `src/events/events.worker.spec.ts` and `test/worker.integration.spec.ts` unchanged and green (the spec's tests as
+  they were, a new `describe` beside them); the rows of "The
   sweep" above pass.
 
 **Verification:** `npx vitest run src/events`, `test/worker*.integration.spec.ts`; the four commands. **Dependencies:**
@@ -627,10 +637,12 @@ usage unchanged), `test/coding-worker.integration.spec.ts` (new). **Scope:** M.
 
 ### Checkpoint 3: after T9–T12
 
-- [ ] The four commands green.
-- [ ] Your `npm run dev` behaves as before (the last `/approve` stops at `workspace`; the log has `coding worker:
-  none registered`). No sandbox row.
-- [ ] You review and commit.
+- [x] The four commands green. (2026-11-30: 2026 unit, 558 integration.)
+- [x] Your `npm run dev` behaves as before (the last `/approve` stops at `workspace`; the log has `coding worker:
+  none registered`). No sandbox row. (2026-11-30: your dev app reloaded on the final code with that line and a clean
+  sweep; the stop at `workspace` shown by the integration suites, e.g. `documents-plan`'s `code-only` test.)
+- [x] You review and commit. (2026-11-30: Claude committed at Hugo's request; Hugo chose `LC_ALL=C` for the bot's
+  own git, T13's first step.)
 
 ### Phase 4: One coding job on the sandbox
 

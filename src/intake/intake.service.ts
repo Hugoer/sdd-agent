@@ -51,6 +51,21 @@ export class IntakeService {
   }
 
   /**
+   * Spec 8 (plan WP2): an approval's turn in the coding worker reads its stored event again with intake's payload
+   * rules alone: no access lookup (the approval keeps the access it had when it was handed off), no reply, no
+   * revert, no GitHub call. An event those rules wouldn't accept ends `IGNORED` with intake's reason.
+   */
+  reread(event: WebhookEvent): IntakeResult {
+    const classified = classifyGitHubEvent(event, this.targetRepo, (login) =>
+      this.issues.isSelf(login),
+    );
+    if (classified.outcome === 'ignored') return classified;
+    // A model label is never a handed-off approval.
+    if (classified.outcome === 'model-label') return ignored('model-label');
+    return accepted(classified.input);
+  }
+
+  /**
    * Spec 6 (GMW1): the stored events that are plain comments on this issue by someone who is a Participant or
    * Approver now, by spec 2's rules and in the given order. No side effect (no reply, no revert, no log line);
    * one access lookup per distinct author, and a failed lookup throws (IA9).

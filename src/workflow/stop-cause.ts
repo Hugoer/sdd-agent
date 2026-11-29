@@ -3,6 +3,7 @@
 import type { Lane, TaskStatus } from '../contracts/issue-provider.js';
 import { LlmError, StepConfigError } from '../contracts/llm-error.js';
 import { ProviderError } from '../contracts/provider-error.js';
+import { WorkspaceError } from '../contracts/workspace-error.js';
 import { RUN_START } from './workflow-comments.js';
 import { StepNotBuiltError } from './workflow-errors.js';
 
@@ -18,6 +19,9 @@ export function stopCauseOf(error: unknown, deliveryId: string): StopCause {
   // Plan P1: the subclass first.
   if (error instanceof StepNotBuiltError)
     return { cause: 'step-not-built', message: error.message };
+  // Spec 8 (WGW26, plan WP16): its code is the cause (`workspace-fetch`, `workspace-folder`, …), its message safe.
+  if (error instanceof WorkspaceError)
+    return { cause: error.code, message: error.message };
   if (error instanceof StepConfigError)
     return { cause: 'step-config', message: error.message };
   if (error instanceof LlmError)
@@ -37,25 +41,40 @@ export function stopCauseOf(error: unknown, deliveryId: string): StopCause {
 }
 
 /**
- * The step outcomes that stop a run as a result of the work (rows 14, 22, 25, 26; plan P4): their stop cause
- * and the reason the `/retry` reply gives. Not retryable, except `WS_DIRTY` if spec 8 decides it is.
+ * The step outcomes that stop a run as a result of the work (rows 14, 22, 25, 26, 41; plan P4): their stop cause,
+ * the reason the `/retry` reply gives, and whether `/retry` continues the run. Spec 8 (WG3, WGW9): the workspace's
+ * stops are retryable, since their cause is outside the issue (a leftover folder, the setup command).
  */
 export const WORK_RESULT_STOPS = {
   LIMIT: {
     cause: 'grill-limit',
     reason: 'the Grill round limit was reached',
+    retryable: false,
   },
   WS_DIRTY: {
     cause: 'workspace-dirty',
     reason: "the bot's workspace had uncommitted changes",
+    retryable: true,
+  },
+  WS_SETUP_FAILED: {
+    cause: 'workspace-setup',
+    reason: 'the setup command failed or ran out of time',
+    retryable: true,
+  },
+  WS_SETUP_CHANGED: {
+    cause: 'workspace-setup-changed',
+    reason: "the setup command changed files in the bot's worktree",
+    retryable: true,
   },
   RED: {
     cause: 'coder-red',
     reason: "the lint or the tests stayed red after the Coder's fix attempts",
+    retryable: false,
   },
   INTERRUPTED: {
     cause: 'coder-interrupted',
     reason: 'the Coder job was interrupted before it opened a PR',
+    retryable: false,
   },
 } as const;
 

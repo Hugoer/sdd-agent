@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LlmError, StepConfigError } from '../contracts/llm-error.js';
 import { ProviderError } from '../contracts/provider-error.js';
+import { WorkspaceError } from '../contracts/workspace-error.js';
 import {
   WORK_RESULT_STOPS,
   stopCauseOf,
@@ -17,6 +18,20 @@ describe('stopCauseOf (spec "Cause and message")', () => {
     expect(stopCauseOf(error, 'd')).toEqual({
       cause: 'step-not-built',
       message: 'this version of the bot has no `grill` step yet',
+    });
+  });
+
+  it('WorkspaceError → its code and message, before the StepConfigError rule (spec 8, WGW26)', () => {
+    const error = new WorkspaceError(
+      'workspace-fetch',
+      "GitHub refused the bot's fetch of `main`: the branch doesn't exist or the App can't read the repo",
+    );
+
+    expect(error).toBeInstanceOf(StepConfigError);
+    expect(stopCauseOf(error, 'd')).toEqual({
+      cause: 'workspace-fetch',
+      message:
+        "GitHub refused the bot's fetch of `main`: the branch doesn't exist or the App can't read the repo",
     });
   });
 

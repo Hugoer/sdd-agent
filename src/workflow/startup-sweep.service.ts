@@ -88,7 +88,10 @@ export class StartupSweepService {
       });
       if (
         event &&
-        (event.status === 'PENDING' || event.status === 'PROCESSING')
+        (event.status === 'PENDING' ||
+          event.status === 'PROCESSING' ||
+          // Spec 8 (WGW21): a waiting approval may hold the sign after a pass that went back to the queue.
+          event.status === 'WAITING_WORKSPACE')
       ) {
         counts.left++;
         this.logger.log(

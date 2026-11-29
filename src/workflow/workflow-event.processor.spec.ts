@@ -10,8 +10,13 @@ import type { RouterService } from './router.service.js';
 import type { StartupSweepService } from './startup-sweep.service.js';
 import { WorkflowEventProcessor } from './workflow-event.processor.js';
 
-function setup(result: () => Promise<IntakeResult>) {
-  const intake = { intake: vi.fn(result) };
+function setup(
+  result: () => Promise<IntakeResult>,
+  reread: () => IntakeResult = () => {
+    throw new Error('reread: not on this pass');
+  },
+) {
+  const intake = { intake: vi.fn(result), reread: vi.fn(reread) };
   const router = {
     route: vi.fn(() => Promise.resolve({ status: 'DONE' as const })),
     endOutsideRouter: vi.fn(() => Promise.resolve()),
@@ -73,7 +78,9 @@ describe('WorkflowEventProcessor (spec 5: intake, then the router)', () => {
     );
 
     await expect(processor.process(event)).resolves.toEqual({ status: 'DONE' });
-    expect(router.route).toHaveBeenCalledExactlyOnceWith(event, input);
+    expect(router.route).toHaveBeenCalledExactlyOnceWith(event, input, {
+      workspaceTurn: false,
+    });
   });
 
   it("an intake error passes through as it is (the worker's rule applies)", async () => {
@@ -83,5 +90,45 @@ describe('WorkflowEventProcessor (spec 5: intake, then the router)', () => {
     await expect(processor.process(storedEvent(issuesOpened()))).rejects.toBe(
       error,
     );
+  });
+});
+
+describe('WorkflowEventProcessor: an approval’s turn in the coding worker (spec 8, plan WP2)', () => {
+  const event = storedEvent(issuesOpened());
+  const input = {
+    type: 'ISSUE_OPENED' as const,
+    deliveryId: event.deliveryId,
+    receivedAt: event.receivedAt,
+    sender: 'dev',
+    task: { platform: 'GITHUB' as const, id: '1', externalRef: 'a/b#1' },
+  };
+
+  it('reads the event again with no access lookup, then the router with the pass', async () => {
+    const { intake, router, processor } = setup(
+      () => Promise.reject(new Error('intake must not run on a turn')),
+      () => ({ outcome: 'accepted', input }),
+    );
+
+    await expect(
+      processor.process(event, { workspaceTurn: true }),
+    ).resolves.toEqual({ status: 'DONE' });
+    expect(intake.intake).not.toHaveBeenCalled();
+    expect(intake.reread).toHaveBeenCalledExactlyOnceWith(event);
+    expect(router.route).toHaveBeenCalledExactlyOnceWith(event, input, {
+      workspaceTurn: true,
+    });
+  });
+
+  it('an event the payload rules would ignore now → IGNORED with that reason, never the router', async () => {
+    const { router, processor } = setup(
+      () => Promise.reject(new Error('intake must not run on a turn')),
+      () => ({ outcome: 'ignored', reason: 'other-repo' }),
+    );
+
+    await expect(
+      processor.process(event, { workspaceTurn: true }),
+    ).resolves.toEqual({ status: 'IGNORED', reason: 'other-repo' });
+    expect(router.route).not.toHaveBeenCalled();
+    expect(router.endOutsideRouter).toHaveBeenCalledExactlyOnceWith(event);
   });
 });

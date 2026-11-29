@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   approvalVerdict,
+  DocumentsGate,
   everyApprovalInVerdict,
   type WaitingDocument,
 } from './approval-check.js';
@@ -202,5 +203,65 @@ describe('everyApprovalInVerdict (spec 13 BFW6, plan FP12: ready-for-dev, nothin
     expect(everyApprovalInVerdict({ approveEventId: 'ev-2' }, 'ev-1')).toBe(
       'already-approved',
     );
+  });
+});
+
+describe('DocumentsGate.verdict in executing (spec 8, row 37, plan WP8)', () => {
+  /** The gate with a store that has nothing waiting and the given last approved document. */
+  const gate = (last: { approveEventId: string } | null) =>
+    new DocumentsGate(
+      null as never,
+      {
+        waiting: () => Promise.resolve(null),
+        lastApproved: () => Promise.resolve(last),
+      } as never,
+      null as never,
+    );
+  const context = (
+    status: 'executing' | 'ready-for-dev',
+    eventId = 'ev-1',
+  ) => ({
+    task: {
+      id: 'task-1',
+      ref: { platform: 'GITHUB' as const, id: '1', externalRef: 'o/r#1' },
+    },
+    run: {
+      id: 'run-1',
+      number: 1,
+      lane: 'code-only' as const,
+      grillSkip: false,
+      startEventReceivedAt: POSTED,
+    },
+    input: {
+      type: 'APPROVE' as const,
+      deliveryId: 'd-1',
+      receivedAt: POSTED,
+      sender: 'hugo',
+      task: { platform: 'GITHUB' as const, id: '1', externalRef: 'o/r#1' },
+      comment: { id: 'c-1', body: '/approve', createdAt: POSTED },
+    },
+    lease: { taskId: 'task-1', eventId },
+    status,
+  });
+
+  it("done when this event made the run's last approval: the /approve re-run after /retry of the code stop", async () => {
+    await expect(
+      gate({ approveEventId: 'ev-1' }).verdict(context('executing') as never),
+    ).resolves.toBe('done');
+  });
+
+  it('already-approved for another /approve, and when nothing is approved: never a throw', async () => {
+    await expect(
+      gate({ approveEventId: 'ev-2' }).verdict(context('executing') as never),
+    ).resolves.toBe('already-approved');
+    await expect(
+      gate(null).verdict(context('executing') as never),
+    ).resolves.toBe('already-approved');
+  });
+
+  it('ready-for-dev with nothing approved still throws (unchanged)', async () => {
+    await expect(
+      gate(null).verdict(context('ready-for-dev') as never),
+    ).rejects.toThrow('has no waiting document in ready-for-dev');
   });
 });

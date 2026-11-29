@@ -58,8 +58,15 @@ export type StepOutcome =
   | { type: 'ASKED' }
   | { type: 'CLEAR' }
   | { type: 'LIMIT'; body: string }
-  | { type: 'WS_BUSY' }
+  /** Spec 8 (WGW1): handed to the coding worker (was `WS_BUSY`). */
+  | { type: 'WS_QUEUED' }
   | { type: 'WS_DIRTY'; body: string }
+  /** Spec 8 (WGW9, row 41): the setup command failed, ran out of time, or changed files. */
+  | {
+      type: 'WS_SETUP_FAILED';
+      cause: 'workspace-setup' | 'workspace-setup-changed';
+      body: string;
+    }
   | { type: 'WS_CLAIMED' }
   | { type: 'GREEN' }
   | { type: 'RED'; body: string }
@@ -112,9 +119,14 @@ export interface RouterState {
   laneConflictLanes: Lane[];
   /**
    * R2: the gate's verdict (spec 7, plan P7, P26), asked only for `APPROVE` in `spec-review`, `plan-review` (spec 13)
-   * or `ready-for-dev` with a run (rows 17–20); null otherwise.
+   * or `ready-for-dev` with a run (rows 17–20); null otherwise. Spec 8 (plan WP8): in `executing` only `done`.
    */
   approval: ApprovalVerdict | null;
+  /**
+   * Spec 8 (WGW3): this pass is an approval's turn in the coding worker, which holds the workspace lease; false in
+   * the normal worker. Rows 38–40 and the workspace handler read it.
+   */
+  workspaceTurn: boolean;
 }
 
 export type RouterIgnoreReason =
@@ -128,7 +140,9 @@ export type RouterIgnoreReason =
   | 'approve-hint'
   | 'late-comment'
   | 'refresh-refused'
-  | 'restore-refused';
+  | 'restore-refused'
+  // Spec 8 (row 39): an approval's turn found its run ended (cancelled while it waited).
+  | 'run-ended';
 
 /**
  * Spec 7 "`/approve`" (R2): the verdict on an `/approve` in `spec-review` or `ready-for-dev`, from the gate
@@ -183,8 +197,10 @@ export type Action =
   | { kind: 'set-status'; status: TaskStatus }
   /** Rows 14, 22, 25, 26, 28: `needs-human`. */
   | { kind: 'stop'; stop: StopDecision }
-  /** Row 21 (spec 8). */
+  /** Row 21 (spec 8): the event waits for the coding worker (`WAITING_WORKSPACE`). */
   | { kind: 'wait-workspace' }
+  /** Row 40 (spec 8, WG12): an approval whose run stopped while it waited goes back to the queue, parked. */
+  | { kind: 'park' }
   /** Row 30. */
   | { kind: 'accept-retry' }
   /** Row 31, RL20: one reply; the event ends `IGNORED` `retry-refused`. */
@@ -209,6 +225,12 @@ export interface Decision {
 export function decide(state: RouterState, input: DecideInput): Decision {
   if (!isIssueEvent(input))
     return { action: otherInput(state, input), laneConflict: null };
+  // Spec 8 (rows 38–40): an approval's turn in the coding worker, before the closed check.
+  const turn =
+    state.workspaceTurn && input.type === 'APPROVE'
+      ? workspaceTurn(state)
+      : null;
+  if (turn) return { action: turn, laneConflict: null };
   // Plan P5: the closed check is the first rule; nothing is reminded on a closed issue.
   if (!state.open)
     return { action: onClosedIssue(state, input), laneConflict: null };
@@ -255,6 +277,31 @@ function isIssueEvent(input: DecideInput): input is IssueEvent {
     default:
       return false;
   }
+}
+
+/**
+ * Spec 8: what an approval's turn in the coding worker finds, or null for the normal path (spec 7's gate lets it
+ * through to the workspace claim). No current run: it was cancelled while the approval waited, silently (row 39; an
+ * event of an older run is stale before decide(), R1). The run stopped: back to the queue, parked (row 40, WG12). The
+ * issue closed: a retryable stop, so reopen + `/retry` continues (row 38, WGW13; spec 5's reply would be a dead end).
+ */
+function workspaceTurn(state: RouterState): Action | null {
+  const run = state.run;
+  if (!run) return ignore('run-ended');
+  if (run.stop) return { kind: 'park' };
+  if (!state.open)
+    return {
+      kind: 'stop',
+      stop: {
+        kind: 'failure',
+        step: 'workspace',
+        cause: 'issue-closed',
+        message:
+          'this issue was closed while its approval waited for the workspace. Reopen it first',
+        retryable: true,
+      },
+    };
+  return null;
 }
 
 /** RL19 and plan P15. */
@@ -412,6 +459,19 @@ function byStatus(
       // Row 19 (`code-only`): the go-signal's approval; its `APPROVED` brings the workspace claim (plan FP4).
       return steps([{ handler: 'go-signal', op: 'approve' }], null);
     default:
+      // Spec 8 (row 37, plan WP8): in `executing`, the `/approve` that made the run's last approval, re-run for any
+      // reason (a worker retry, a crash, `/retry` of the `code` stop), goes back to `ready-for-dev` and the claim.
+      if (
+        state.status === 'executing' &&
+        event.type === 'APPROVE' &&
+        state.approval === 'done'
+      )
+        return {
+          kind: 'steps',
+          calls: [{ handler: 'workspace', op: 'claim' }],
+          statusFirst: 'ready-for-dev',
+          statusAfter: null,
+        };
       // Row 27 (in-review, needs-human); also `draft` before the first step and `executing`: nothing to do, but
       // an `/approve` gets one reply why (spec 7 row 36), and a `/refresh` too (row 35). Row 33: a run stopped while a
       // document waited still records its deletion.
@@ -554,10 +614,19 @@ function otherInput(
       return steps([{ handler: 'spec', op: 'generate' }], 'spec-review'); // row 13
     case 'LIMIT':
       return workResultStop('grill', 'LIMIT', input.body); // row 14
-    case 'WS_BUSY':
+    case 'WS_QUEUED':
       return { kind: 'wait-workspace' }; // row 21
     case 'WS_DIRTY':
       return workResultStop('workspace', 'WS_DIRTY', input.body); // row 22
+    case 'WS_SETUP_FAILED':
+      // Row 41 (spec 8, WGW9).
+      return workResultStop(
+        'workspace',
+        input.cause === 'workspace-setup-changed'
+          ? 'WS_SETUP_CHANGED'
+          : 'WS_SETUP_FAILED',
+        input.body,
+      );
     case 'WS_CLAIMED':
       // Row 23: the status shows `executing` while the Coder runs.
       return {
@@ -623,8 +692,8 @@ function grillSkipPath(): Action {
 }
 
 /**
- * Plan P4: a result of the work stops the run with the step's body. Not retryable; spec 8 decides whether
- * `WS_DIRTY` is (the spec's "Agreed for later specs").
+ * Plan P4: a result of the work stops the run with the step's body. Spec 8 (WG3, WGW9): retryable as its table
+ * entry says (the workspace's stops are; the Grill limit and the Coder's are not).
  */
 function workResultStop(
   step: HandlerName,
@@ -638,7 +707,7 @@ function workResultStop(
       step,
       cause: WORK_RESULT_STOPS[outcome].cause,
       body,
-      retryable: false,
+      retryable: WORK_RESULT_STOPS[outcome].retryable,
     },
   };
 }

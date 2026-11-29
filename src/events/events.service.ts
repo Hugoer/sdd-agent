@@ -126,6 +126,16 @@ export class EventsService {
       WHERE id = ${eventId}::uuid AND working_started_at IS NOT NULL`;
   }
 
+  /**
+   * Spec 8 (WG12, plan WP3, row 40): an approval whose run stopped while it waited is parked: the coding worker skips
+   * it until `/retry` releases it. Written inside the pass, under the issue's session lease, so a `/retry` processed
+   * after it always finds the mark.
+   */
+  async park(eventId: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE webhook_events SET parked_at = now() WHERE id = ${eventId}::uuid`;
+  }
+
   /** One update that only matches a FAILED row, so two redeliveries at once queue it once. */
   private async requeueFailed(deliveryId: string): Promise<boolean> {
     const { count } = await this.prisma.webhookEvent.updateMany({

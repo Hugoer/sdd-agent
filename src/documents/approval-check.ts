@@ -124,15 +124,18 @@ export class DocumentsGate implements ApprovalGate {
       throw new Error(`approval gate: a ${input.type} event`);
     const waiting = await this.store.waiting(run.id, status, null);
     if (!waiting) {
-      // Spec 13 (BFW6): every approval is in.
+      // Spec 13 (BFW6): every approval is in. Spec 8 (row 37, plan WP8): `executing` is answered the same way, and
+      // with no approved document it is `already-approved`, never a throw (the router keeps only `done` there).
       const last =
-        status === 'ready-for-dev'
+        status === 'ready-for-dev' || status === 'executing'
           ? await this.store.lastApproved(run.id)
           : null;
-      if (!last)
+      if (!last) {
+        if (status === 'executing') return 'already-approved';
         throw new Error(
           `approval gate: run ${run.number} has no waiting document in ${status}`,
         );
+      }
       return everyApprovalInVerdict(last, lease.eventId);
     }
     const approved = await this.store.approvedByEvent(run.id, lease.eventId);

@@ -3,8 +3,10 @@ import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { createHmac } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { appOptions, configureApp } from '../src/app.setup.js';
+import type { CodingJobHooks } from '../src/events/coding-job-hooks.js';
 import type {
   EventProcessor,
+  ProcessPass,
   ProcessResult,
 } from '../src/events/event-processor.js';
 import { EventsWorker } from '../src/events/events.worker.js';
@@ -20,7 +22,10 @@ import { GrillHandler } from '../src/grill/grill.handler.js';
 import { IntakeService } from '../src/intake/intake.service.js';
 import { CHAT_MODEL_FACTORY } from '../src/llm/chat-model.factory.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import type { StepHandler } from '../src/workflow/step-handler.registry.js';
+import {
+  StepHandlerRegistry,
+  type StepHandler,
+} from '../src/workflow/step-handler.registry.js';
 import { WorkflowEventProcessor } from '../src/workflow/workflow-event.processor.js';
 import { StepNotBuiltError } from '../src/workflow/workflow-errors.js';
 import { resetDatabase } from './db.js';
@@ -85,7 +90,10 @@ class ManualEventsWorker extends EventsWorker {
   }
 }
 
-type Step = (event: WebhookEvent) => Promise<ProcessResult>;
+type Step = (
+  event: WebhookEvent,
+  pass: ProcessPass | undefined,
+) => Promise<ProcessResult>;
 type FailedHook = (event: WebhookEvent, error: unknown) => Promise<void>;
 
 /**
@@ -95,6 +103,8 @@ type FailedHook = (event: WebhookEvent, error: unknown) => Promise<void>;
 export class ScriptedProcessor implements EventProcessor {
   /** Delivery IDs in the order they were processed. */
   readonly processed: string[] = [];
+  /** Spec 8: the pass each call got (the coding worker's is an approval's turn). */
+  readonly passes: (ProcessPass | undefined)[] = [];
   /** Spec 5: every failed() call, with the row as the worker saved it and the error. */
   readonly failedCalls: { event: WebhookEvent; error: unknown }[] = [];
   /** Spec 5: what failed() does after it is recorded (default: nothing). */
@@ -117,10 +127,11 @@ export class ScriptedProcessor implements EventProcessor {
     return this.then(() => Promise.resolve({ status: 'IGNORED', reason }));
   }
 
-  process(event: WebhookEvent): Promise<ProcessResult> {
+  process(event: WebhookEvent, pass?: ProcessPass): Promise<ProcessResult> {
     this.processed.push(event.deliveryId);
+    this.passes.push(pass);
     const step = this.steps.shift();
-    return step ? step(event) : Promise.resolve({ status: 'DONE' });
+    return step ? step(event, pass) : Promise.resolve({ status: 'DONE' });
   }
 
   failed(event: WebhookEvent, error: unknown): Promise<void> {
@@ -131,6 +142,7 @@ export class ScriptedProcessor implements EventProcessor {
   /** Forgets what earlier tests scripted and recorded. */
   reset(): void {
     this.processed.length = 0;
+    this.passes.length = 0;
     this.failedCalls.length = 0;
     this.steps.length = 0;
     this.onFailed = () => Promise.resolve();
@@ -194,6 +206,16 @@ export interface StartOptions {
    * task that registers its real handler (T9, T11, T13, T15).
    */
   documents?: 'real' | Partial<Record<DocumentHandler, StepHandler>>;
+  /**
+   * Spec 8 (plan T11): a scripted `workspace` handler. No module provides one until T13, so it is registered with the
+   * registry directly; without it the router stops at `workspace` (`step-not-built`) as before.
+   */
+  workspace?: StepHandler;
+  /**
+   * Spec 8 (plan T12): the coding worker's hooks. No module provides them until T13, so they are registered with the
+   * worker directly; without them there is no coding loop (`drainCodingOnce()` does nothing).
+   */
+  codingHooks?: CodingJobHooks;
 }
 
 /** Spec 7: the handlers DocumentsModule registers. */
@@ -282,6 +304,12 @@ export async function startApp(options: StartOptions = {}): Promise<TestApp> {
       logger: false,
     }),
   );
+  if (options.workspace)
+    app
+      .get(StepHandlerRegistry)
+      .register('workspace', asProvider(options.workspace));
+  if (options.codingHooks)
+    app.get(EventsWorker).registerCodingHooks(options.codingHooks);
   const prisma = app.get(PrismaService);
   if (!options.keepData) await resetDatabase(prisma);
   try {

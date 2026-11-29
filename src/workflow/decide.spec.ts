@@ -105,6 +105,7 @@ function state(over: Partial<RouterState> = {}): RouterState {
     open: true,
     laneConflictLanes: [],
     approval: null,
+    workspaceTurn: false,
     ...over,
   };
 }
@@ -567,13 +568,13 @@ describe('decide(): overview §3 rows 1–31', () => {
     });
   });
 
-  it('row 21: workspace WS_BUSY → wait for the workspace (spec 8)', () => {
+  it('row 21: workspace WS_QUEUED → wait for the coding worker (spec 8, WGW1)', () => {
     expect(
-      act(running({ status: 'spec-review' }), { type: 'WS_BUSY' }),
+      act(running({ status: 'ready-for-dev' }), { type: 'WS_QUEUED' }),
     ).toEqual({ kind: 'wait-workspace' });
   });
 
-  it('row 22: workspace WS_DIRTY → needs-human with the step body (spec 8 decides retryable)', () => {
+  it('row 22: workspace WS_DIRTY → needs-human with the step body, retryable (spec 8, WG3)', () => {
     expect(
       act(running({ status: 'ready-for-dev' }), {
         type: 'WS_DIRTY',
@@ -586,7 +587,7 @@ describe('decide(): overview §3 rows 1–31', () => {
         step: 'workspace',
         cause: 'workspace-dirty',
         body: 'Dirty.',
-        retryable: false,
+        retryable: true,
       },
     });
   });
@@ -1223,6 +1224,141 @@ describe('decide() is pure', () => {
   it('RUN_START without a run is a bug in the caller', () => {
     expect(() => decide(state(), { type: 'RUN_START' })).toThrow(
       'RUN_START without a current run',
+    );
+  });
+});
+
+describe('decide(): spec 8, rows 37–41 and an approval’s turn in the coding worker', () => {
+  const claim = { handler: 'workspace', op: 'claim' };
+  const reply = {
+    kind: 'steps',
+    calls: [{ handler: 'documents', op: 'reply' }],
+    statusFirst: null,
+    statusAfter: null,
+  };
+  /** An approval's turn: the coding worker's pass (WGW3). */
+  const turn = (over: Partial<RouterState> = {}, run = runOf()) =>
+    running({ workspaceTurn: true, ...over }, run);
+
+  it('row 41: WS_SETUP_FAILED → needs-human with its body, retryable, by its cause', () => {
+    for (const cause of ['workspace-setup', 'workspace-setup-changed'] as const)
+      expect(
+        act(running({ status: 'ready-for-dev' }), {
+          type: 'WS_SETUP_FAILED',
+          cause,
+          body: 'The setup failed.',
+        }),
+      ).toEqual({
+        kind: 'stop',
+        stop: {
+          kind: 'work-result',
+          step: 'workspace',
+          cause,
+          body: 'The setup failed.',
+          retryable: true,
+        },
+      });
+  });
+
+  it.each(['workspace-dirty', 'workspace-setup', 'workspace-setup-changed'])(
+    'row 30: /retry after a %s stop is accepted (the workspace stops are retryable)',
+    (cause) => {
+      expect(act(stopped(true, cause), ev.retry(later(30_001)))).toEqual({
+        kind: 'accept-retry',
+      });
+    },
+  );
+
+  it('row 37: in executing, the /approve that made the last approval (done) → ready-for-dev, then the claim', () => {
+    expect(
+      act(running({ status: 'executing', approval: 'done' }), ev.approve()),
+    ).toEqual({
+      kind: 'steps',
+      calls: [claim],
+      statusFirst: 'ready-for-dev',
+      statusAfter: null,
+    });
+    expect(
+      act(turn({ status: 'executing', approval: 'done' }), ev.approve()),
+    ).toMatchObject({ calls: [claim], statusFirst: 'ready-for-dev' });
+  });
+
+  it('row 36: any other /approve in executing (no verdict, plan WP8) → one reply, no throw', () => {
+    expect(
+      act(running({ status: 'executing', approval: null }), ev.approve()),
+    ).toEqual(reply);
+    expect(
+      act(
+        running({ status: 'executing', approval: 'already-approved' }),
+        ev.approve(),
+      ),
+    ).toEqual(reply);
+  });
+
+  it('row 38: a turn on a closed issue with a running run → a retryable stop at workspace (WGW13)', () => {
+    expect(
+      decide(turn({ open: false, status: 'ready-for-dev' }), ev.approve()),
+    ).toEqual({
+      action: {
+        kind: 'stop',
+        stop: {
+          kind: 'failure',
+          step: 'workspace',
+          cause: 'issue-closed',
+          message:
+            'this issue was closed while its approval waited for the workspace. Reopen it first',
+          retryable: true,
+        },
+      },
+      laneConflict: null,
+    });
+  });
+
+  it('row 39: a turn whose issue has no current run (cancelled while it waited) → ignored run-ended, silently', () => {
+    expect(act(state({ workspaceTurn: true }), ev.approve())).toEqual(
+      ignored('run-ended'),
+    );
+    expect(
+      act(state({ workspaceTurn: true, open: false }), ev.approve()),
+    ).toEqual(ignored('run-ended'));
+  });
+
+  it('row 40: a turn whose run stopped while it waited → parked (WG12), also on a closed issue', () => {
+    const run = runOf({
+      stop: { retryable: true, at: stoppedAt, cause: 'provider-error' },
+    });
+    expect(act(turn({ status: 'needs-human' }, run), ev.approve())).toEqual({
+      kind: 'park',
+    });
+    expect(
+      act(turn({ status: 'needs-human', open: false }, run), ev.approve()),
+    ).toEqual({ kind: 'park' });
+  });
+
+  it('a turn on an open issue with a running run → the normal path: the gate’s done → the claim', () => {
+    expect(
+      act(turn({ status: 'ready-for-dev', approval: 'done' }), ev.approve()),
+    ).toEqual({
+      kind: 'steps',
+      calls: [claim],
+      statusFirst: null,
+      statusAfter: null,
+    });
+  });
+
+  it('without a turn, rows 38–40 never apply: RL19’s reply on a closed issue, row 5’s with no run', () => {
+    expect(
+      act(running({ open: false, status: 'ready-for-dev' }), ev.approve()),
+    ).toEqual({
+      kind: 'reply-closed',
+      command: { kind: 'approve' },
+    });
+    expect(act(state(), ev.approve())).toEqual({ kind: 'reply-without-run' });
+  });
+
+  it('a turn changes nothing for another input (a comment on a closed issue)', () => {
+    expect(act(turn({ open: false }), ev.comment())).toEqual(
+      ignored('issue-closed'),
     );
   });
 });

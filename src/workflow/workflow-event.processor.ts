@@ -2,6 +2,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type {
   EventProcessor,
+  ProcessPass,
   ProcessResult,
 } from '../events/event-processor.js';
 import { EventsWorker } from '../events/events.worker.js';
@@ -23,11 +24,19 @@ export class WorkflowEventProcessor implements EventProcessor, OnModuleInit {
     this.worker.registerProcessor(this);
   }
 
-  /** An intake error passes through as it is (no router mark): the worker's rule, then a silent FAILED (IA9). */
-  async process(event: WebhookEvent): Promise<ProcessResult> {
-    const result = await this.intake.intake(event);
+  /**
+   * An intake error passes through as it is (no router mark): the worker's rule, then a silent FAILED (IA9). Spec 8
+   * (plan WP2): an approval's turn in the coding worker reads its event again with no access lookup.
+   */
+  async process(
+    event: WebhookEvent,
+    pass: ProcessPass = { workspaceTurn: false },
+  ): Promise<ProcessResult> {
+    const result = pass.workspaceTurn
+      ? this.intake.reread(event)
+      : await this.intake.intake(event);
     if (result.outcome === 'accepted')
-      return this.router.route(event, result.input);
+      return this.router.route(event, result.input, pass);
     // Spec 13 (plan FP7, review): intake runs again on every attempt; one after `working()` may end here.
     await this.router.endOutsideRouter(event);
     return { status: 'IGNORED', reason: result.reason };
