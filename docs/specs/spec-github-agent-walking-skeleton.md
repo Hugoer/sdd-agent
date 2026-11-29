@@ -17,6 +17,8 @@
 
 > **2026-11-26, spec 13 (`bot-feedback`, approved):** `webhook_events` gains `working_started_at` and `working_ended_at` (the wait people feel, BFW8); the worker awaits the processor's recovery hook (the startup sweep) after resetting interrupted events and before its first tick (BFW10). 2026-11-26, spec 13 plan (FP23, FP3): the first tick awaits the hook before its first claim (the webhook port opens at once), and a re-queue (`/retry`, the redelivery of a `FAILED` row) clears both working times. See `docs/specs/spec-github-agent-bot-feedback.md`.
 
+> **2026-11-29, spec 8 (`workspace-git`, approved):** the event status `WAITING_WORKSPACE` and the worker result for it; a second loop in the worker, the coding worker, takes `WAITING_WORKSPACE` events one at a time with hooks `WorkspaceModule` registers; both loops start after the recovery hook; the failure rule (permanent, or the last attempt) becomes one exported function the router uses too; a shutdown stops a coding job's command instead of waiting for it. See `docs/specs/spec-github-agent-workspace-git.md`.
+
 ## Objective
 
 A NestJS app on the developer's machine that receives the sandbox repo's webhooks through ngrok, rejects unsigned

@@ -21,6 +21,8 @@
 
 > **2026-11-26, spec 13 (`bot-feedback`, approved):** 18 bot labels (`bot: working`, `status: plan-review`); G10 changes: the bootstrap updates the description of a bot-managed label that differs, never its colour or name (BFW7); the issue port gains `reactWorking` (🚀) and `setWorkingLabel`, and `acknowledgeComment` also removes the bot's own 🚀 (BFW5, BFW12). See `docs/specs/spec-github-agent-bot-feedback.md`.
 
+> **2026-11-29, spec 8 (`workspace-git`, approved):** `getPushCredentials()` gets its callers, the bot's fetch and push (a new token per command, G8); G14 ("the bot has no git code until spec 8") is over. No code change here. See `docs/specs/spec-github-agent-workspace-git.md`.
+
 ## Objective
 
 One NestJS module, `GitHubModule`, that authenticates as the GitHub App on the target repo and implements every

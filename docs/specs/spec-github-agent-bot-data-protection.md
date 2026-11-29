@@ -37,6 +37,8 @@
 >   `src/grill/answer-reader.service.ts`, `prisma/schema.prisma`.
 > - The interview of 2026-11-24.
 
+> **2026-11-29, spec 8 (`workspace-git`, approved):** BDW10 holds (no protected-path check at commit); D15's scan of the change before every push is now code in the push function (WGW7), with the target repo's env file values too; `BOT_CONFIG_PATHS` is unchanged (spec 8 reads no configuration from the target repo). See `docs/specs/spec-github-agent-workspace-git.md`.
+
 ## Objective
 
 No step of the bot changes or exposes the bot's own data, and every such protection is code:

@@ -726,6 +726,7 @@ the question's build (plan UP20, 2026-11-23); test once that it can fail, e.g. w
   `plan-review` added).
 - **Spec 8 (`workspace-git`):** an approval queued for the workspace (`WS_BUSY`) counted already: no question when it
   runs (UAW8).
+  2026-11-29: approved as `docs/specs/spec-github-agent-workspace-git.md`: holds (the gate lets the approval's turn through).
 - **Spec 9 (`coder`):** gets the last approval's flagged files (spec 7), which an Approver chose to approve after a
   question when there were any; changes to `main` after the approval are spec 9's to handle.
 - **Dashboard (no spec yet):** reads the question rows ("Usage data").

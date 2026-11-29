@@ -1355,6 +1355,8 @@ docker compose exec -T postgres psql -U sdd_agent -d sdd_agent -c "SELECT create
   base-branch commit with `git ls-tree` and `git show <commit>:<path>`, never from a branch's working files. It
   would serve any git host (GitHub, Bitbucket, Azure Repos) and could replace the GitHub adapter behind the port.
   It must not make Grill Me, Spec or Plan wait for the workspace lease.
+  2026-11-29: moved to a new spec 15 (`local-repo-reads`, overview D35), built after spec 10; spec 8
+  (`docs/specs/spec-github-agent-workspace-git.md`, WG11) builds the fetch and the git runner it will reuse.
 - **Spec 9 (`coder`):**
   - The two tools come from `ContextLoaderService` in the LangGraph loop, with a budget the spec sets.
   - `context_loads.turn` is the loop's turn, and `execution_logs.call_id` the loop's id.

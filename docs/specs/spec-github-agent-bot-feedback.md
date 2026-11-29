@@ -37,6 +37,8 @@
 >   `src/events/events.worker.ts` (the recovery hook).
 > - The interview of 2026-11-26.
 
+> **2026-11-29, spec 8 (`workspace-git`, approved):** BF2 extended: the sign also shows as soon as a coding job takes the workspace, before the fetch and the setup command (WG8); the startup sweep counts `WAITING_WORKSPACE` as unfinished (WGW21). See `docs/specs/spec-github-agent-workspace-git.md`.
+
 ## Objective
 
 People on an issue see within seconds that the bot got their action and is working on it, and the status label
@@ -654,6 +656,8 @@ from `webhook_events.received_at` to the `created_at` of the issue's `labeled bo
 
 - **Spec 8 (`workspace-git`):** `ready-for-dev` while an approval waits for the workspace (`WS_BUSY`); the queued
   comment of row 21 is its own answer (no model call, no sign).
+  2026-11-29: approved as `docs/specs/spec-github-agent-workspace-git.md`: both hold (`WS_QUEUED`, WG2); the sign shows when the
+  approval's coding job starts (WG8).
 - **Spec 9 (`coder`):** calls `working()` before its first command; the sign stays through the Coder's job and its
   retries; an interrupted job (row 26) is a crash the sweep and the retried event handle.
 - **Spec 10 (`quality-gate`):** a PR event has no human comment: the label only, on the issue the PR belongs to.

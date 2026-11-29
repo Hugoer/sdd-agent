@@ -85,8 +85,12 @@ Grill Me → Spec → Plan → Coder → Quality Gate workflow, driven by issue 
   status labels that differ. `status: plan-review` (a `full-sdd` Plan waits); `ready-for-dev` = every approval is in
   (`code-only`'s go-signal still waits under it); the `APPROVED` step outcome; 18 labels, descriptions of bot-managed
   ones kept up to date; `webhook_events.working_started_at`/`working_ended_at` (the wait). `node
-  scripts/bot-feedback-invariants.mjs <issues>` checks four invariants. Next: spec 8 (overview build order). Repo:
-  `Hugoer/sdd-agent`; target (sandbox) repo: `Hugoer/sdd-agent-sandbox`.
+  scripts/bot-feedback-invariants.mjs <issues>` checks four invariants. Spec 8 (`workspace-git`) approved 2026-11-29,
+  not built: a coding worker beside the normal one (one coding job at a time, a queue with one comment naming the issue
+  being coded), one git worktree per run with a fresh `npm ci`, the bot's own git isolated (App token, `<app>[bot]`),
+  the target repo's env file copied into worktrees, `workspace_jobs`, `npm run workspace:smoke`; spec 15
+  (`local-repo-reads`) added after spec 10. Next: spec 8's plan (overview build order). Repo: `Hugoer/sdd-agent`;
+  target (sandbox) repo: `Hugoer/sdd-agent-sandbox`.
 - **Setup:** `docs/guides/setup-github-agent-local.md`.
 
 ## Tech Stack (from the idea doc)

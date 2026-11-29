@@ -316,6 +316,12 @@ Every Anthropic call returns usage data in the response metadata:
 * Both repos are created manually by the developer; the setup guide covers configuring the target repo (App installation, labels, optional branch protection).
 
 ### Execution environment (MVP)
+> → moved to `docs/specs/spec-github-agent-workspace-git.md` (spec 8) on 2026-11-29. Changed there: one worktree per run
+> instead of one reused for every job, created when the run's coding job starts, removed when nothing is left
+> uncommitted, kept with leftovers (WG4); the setup command runs in each new worktree, from scratch (WG5); the target
+> repo's local env file is made by hand and copied into each worktree, instead of a one-time manual copy (WG6); a
+> coding worker runs beside the normal one, one coding job at a time, with a queue and its comment (WG1, WG2);
+> leftovers stop only their own run, retryable (WG3); startup checks (WGW15).
 * **MVP goal:** prove an AI development process connected to GitHub end to end, not a scalable service (see Future).
 * The NestJS app runs on the developer's machine (a user with `write` access), against a repo already cloned and working there (`WORKSPACE_REPO_PATH`). No cloning. GitHub reaches the app through **ngrok**. → ngrok moved to `docs/specs/spec-github-agent-walking-skeleton.md` (W9, "Setup & configuration") on 2026-11-10: a free static domain in `NGROK_DOMAIN`, started with `npm run tunnel`.
 * **Bot worktree (2026-11-06):** the bot never touches the developer's checkout. It works only in its own `git worktree` (`WORKSPACE_WORKTREE_PATH`), which shares the git history with the developer's clone, so the developer keeps working on any branch while the bot codes. MVP: **one persistent worktree reused for every job** (keeps `node_modules` and build output between jobs).
@@ -346,6 +352,10 @@ Every Anthropic call returns usage data in the response metadata:
 * Grill Me is the only conversation. In every other state only `/approve` counts (where applicable). Other authorized comments are stored in the events table marked as ignored and never reach the LLM. This includes comments while the Spec/Plan are being generated and comments on the PR.
 
 ### Coder
+> → the git part (fetch, branch, setup, commit, push, the worktree at the end) moved to
+> `docs/specs/spec-github-agent-workspace-git.md` (spec 8) on 2026-11-29: the fetch goes to a hidden ref (WGW4); the
+> branch `agent/<issue>-run-<n>-<slug>` is made by the Coder's first commit (WG9); no `checkout --detach` at the end,
+> the run's worktree is removed instead (WG4). The rest (the loop, lint and tests, the PR, red runs) waits for spec 9.
 * **Two parts inside NestJS:**
   * **Workspace service** (deterministic code, no LLM): all git work, using the `git` binary via `child_process.execFile` (arguments as an array, no shell, so values derived from the issue can't inject commands). Not `gh`: it uses the developer's own login.
   * **Coder agent loop** (LLM via LangGraph): file tools (read, write, list, search) + `runCommand` restricted to `CODER_ALLOWED_COMMANDS`. **The LLM never gets a git tool:** it can't push, force-push, delete or switch branches, even under prompt injection.
@@ -374,6 +384,10 @@ Every Anthropic call returns usage data in the response metadata:
 
 ### Identity
 > → principles moved to overview §7 on 2026-11-09; the details below stay here until spec 8.
+> → moved to `docs/specs/spec-github-agent-workspace-git.md` (spec 8) on 2026-11-29. Changed there: the token travels in
+> the one command's environment as GitHub's `x-access-token` header, never as an argument (WGW6); the bot's git
+> ignores the developer's global and system settings (WGW5); the commands the developer configures run with the
+> developer's own settings, the bot's own git stays isolated, and the goal is Docker (WG13).
 > → the push credentials (bot name and email, HTTPS URL, token) and the App permission check moved to `docs/specs/spec-github-agent-github-providers.md` ("`RepoProvider` (GitHub)", "Startup") on 2026-11-10. Changed there: the push token is a separate one limited to the target repo and `contents: write` (G8).
 
 * **The agent always acts under its own non-human identity, never the developer's:**
@@ -432,7 +446,8 @@ Every Anthropic call returns usage data in the response metadata:
 * **Checklist-based confidence (rubric):** replace the LLM's own score with a fixed list of criteria (e.g. who, why, success criteria, constraints, scope) that the LLM marks as covered/missing with evidence; the code calculates the confidence. Reason: the LLM's own score is poorly calibrated and inconsistent between runs; a checklist is explainable and auditable.
 * **Redis/BullMQ queue:** re-evaluate if traffic grows. In the MVP, events are stored in a PostgreSQL table and processed by a worker inside the NestJS app. Migration is cheap if the controller only calls `enqueue(event)` and the round logic doesn't know where the event came from; the table can be kept as the record of what was received.
 * **Force continue:** let a maintainer move to the next step even if confidence is <95 after 5 rounds, or stop Grill Me partway (e.g. `grill: skip` added while grilling). **2026-11-17 (spec 6 GM8):** stopping partway with `grill: skip` is now in the MVP; moving on after the round limit stays here.
-* **Scalable execution:** replace the local MVP (developer's machine + ngrok, one reused bot worktree) with sandboxed containers or a hosted runner, a clone per job and parallel jobs. Needed if the company adopts the workflow. Intermediate step: **one worktree per job** (always starts clean, allows parallel jobs; costs a dependency install per job, accepted).
+* **Scalable execution:** replace the local MVP (developer's machine + ngrok, one reused bot worktree) with sandboxed containers or a hosted runner, a clone per job and parallel jobs. Needed if the company adopts the workflow. Intermediate step: **one worktree per job** (always starts clean, allows parallel jobs; costs a dependency install per job, accepted). 2026-11-29 (spec 8): that intermediate step exists now, one worktree per run (WG4); parallel jobs and
+  containers stay here, and running the bot in Docker is the developer's stated goal (WG13).
 * **Quality Gate suggestions → sub-issues:** create sub-issues/sub-tasks with "blocked by" links (GitHub sub-issues + issue dependencies, Jira sub-tasks + "is blocked by", Azure DevOps child work items + predecessor links). Merge order is enforced by the code host, not the tracker: stacked PRs (sub-issue PR targets the parent PR's branch) or a custom required check. Needs `IssueProvider` methods like `createSubTask` / `linkBlockedBy`.
 * **Outer loop** (2026-11-19, spec 11 interview; was "Automatic fix round: apply Quality Gate suggestions on the PR"): after the bot's PR exists, the work goes back for fixes until it is good. Triggers: the Quality Gate says `NEEDS_DECISIONS` or `BLOCKED` (its findings are the input); a human's review comment with a command, e.g. `/fix` (see "Conversation in any phase"); a failed CI check on the bot's PR (its output is the input). Spec/Plan feedback is `/revise` below. Each trigger starts a new Coder session that fixes and pushes, then a new Quality Gate session reviews again, at most N rounds (overview §7 rule 18). **It belongs to the router** (new overview §3 rows: trigger, step, round limit; D3), never to an agent: an agent works inside one step and never decides what runs next. The fixing session is never the Quality Gate session that found the problems: it gets the findings, the comment or the CI output as data, never another session's messages, and the re-review is a fresh session (overview §7 rule 11). Needs specs 9 and 10; about one spec, medium-large (mostly state rows and limits).
 * **Spec-only lane:** a lane that stops after the Spec (a deliverable implemented outside the bot). Replaced in the MVP by `spec-code` (2026-11-06).

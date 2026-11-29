@@ -27,6 +27,8 @@
 
 > **2026-11-26, spec 13 (`bot-feedback`, approved):** the step context's `working()` (🚀 + `bot: working` before a model call), the mark `tasks.working_event_id`, the label off when the event is finished for good (also in the failure hook) and as a pending side effect, the startup sweep (leftover labels, status labels), 🚀 on an accepted `/retry` (BF10); `plan-review` in `decide()` and `ready-for-dev` after the last approval (rows 17–20, 30, 32–35). See `docs/specs/spec-github-agent-bot-feedback.md`.
 
+> **2026-11-29, spec 8 (`workspace-git`, approved):** RL7 amended: a coding worker runs beside the normal one, one coding job at a time (WG1). `decide()`: row 21 `WS_QUEUED` (was `WS_BUSY`) → the event waits as `WAITING_WORKSPACE`; row 22 retryable; new rows 37–41 and `workspaceTurn` in its state; `WORK_RESULT_STOPS` (`WS_DIRTY` retryable, `WS_SETUP_FAILED` new); `stopCauseOf()` maps `WorkspaceError`; a final failure's stop is written while the job still holds the issue's lease (WGW25; the failure hook of plan P10 narrowed); a run's end drops its waiting approvals (WGW12); `acceptRetry` releases the issue's parked approvals (WG12). See `docs/specs/spec-github-agent-workspace-git.md`.
+
 ## Objective
 
 One NestJS module, `WorkflowModule` (`src/workflow`), that takes every accepted input, locks its issue, and moves
@@ -1119,6 +1121,8 @@ during a job and the heartbeat; two claims racing; GitHub down while posting the
   without spec 7 no run ever waits for an `/approve`.)
 - **Spec 8:** whether `WS_DIRTY` (row 22) is a retryable stop (recommended: yes, it is outside the issue); the
   branch name uses `Run.number`.
+  2026-11-29: approved as `docs/specs/spec-github-agent-workspace-git.md`: `WS_DIRTY` is a retryable stop (WG3); the branch is
+  `agent/<issue>-run-<n>-<slug>` (WG9).
 - **Spec 9:** maps a bot PR to its issue, which ends `no-task` for its PRs; red (row 25) and interrupted (row 26)
   are non-retryable stops (2026-11-16, plan P4: returned as `RED` and `INTERRUPTED` with their comment body).
 - **Spec 10:** registers `qualityGate`.

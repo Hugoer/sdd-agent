@@ -1400,13 +1400,16 @@ live; test once that it can fail, e.g. with a wrong issue list)
 - **Watching pushes to `main`:** the App doesn't receive `push` events; the check runs at `/approve` and `/refresh`.
 - **Several documents per step** (SP6).
 - **Required sections** (SP10).
-- **Code search** for Spec and Plan: needs spec 8's local copy.
+- **Code search** for Spec and Plan: needs spec 8's local copy. 2026-11-29: spec 15 (`local-repo-reads`, overview D35).
 - **A dashboard** for the two tables.
 
 ## Agreed for later specs
 
 - **Spec 8 (`workspace-git`):** runs after the last approval (rows 18, 19); a `/retry` of today's `step-not-built`
   stop at `workspace` continues there.
+  2026-11-29: approved as `docs/specs/spec-github-agent-workspace-git.md`: a `/retry` of that stop goes through the queue to the coding
+  worker; until spec 9 the run then stops at `code`. The deferred code search goes to spec 15 (`local-repo-reads`,
+  overview D35).
 - **Spec 9 (`coder`):**
   - reads the approved texts (Spec, Plan or the go-signal's issue text) from `task_documents`, never from GitHub;
   - commits them as files (SP8): the `documents` key in `workflow.json` (its check at run start), the file name

@@ -27,7 +27,11 @@
 > 2026-11-23 · amended 2026-11-25 with spec 12's approval (interview BD1–BD12, write-time BDW10,
 > BDW11, review fixes: D32 annotated; §1 rows 9, 10, 12; §4 `protectedPaths` and the hidden list; §7 rules 9, 10) ·
 > amended 2026-11-26 with spec 13's approval (interview BF1–BF10, write-time BFW7, BFW8, review fixes: D33 annotated;
-> §1 row 13; §3 the states, rows 17–20, 30, 32–35 and the diagram; §4 `TaskStatus` and the issue port; §6)
+> §1 row 13; §3 the states, rows 17–20, 30, 32–35 and the diagram; §4 `TaskStatus` and the issue port; §6) ·
+> amended 2026-11-29 with spec 8's approval (interview WG1–WG11, review answers WG12, WG13, write-time WGW9 changed
+> and WGW13, review fixes: D11, D12, D25 annotated, D35 new; F5, F6 resolved; §1 rows 8, 15 and the build order; §2;
+> §3 the step outcomes, rows 6, 7, 21–23, 30, 31, 37–41, R5 and the diagram; §5; §6; §7 rules 6, 12, 13; edge case 8;
+> the verification rows marked 8)
 >
 > **Why this file exists:** the system is too large for one spec (idea doc §12). This overview is the spine every
 > capability spec (#1–#11) loads. It fixes the module boundaries, the status/lane state machine, the shared
@@ -105,9 +109,14 @@ comments, without acting under the developer's identity or touching their checko
   during `grilling`. **2026-11-17 (spec 6 GM8):** still nothing is approved during `grilling`, but the `/approve`
   gets one reply (nothing to approve yet, the open questions, how to stop them).
 - **D11 Busy workspace:** the approval is recorded, the event waits (`WAITING_WORKSPACE`), one "queued" comment
-  is posted, and the retry goes through the lease and the router again.
+  is posted, and the retry goes through the lease and the router again. **2026-11-29 (spec 8, WG1, WG2, WGW1):**
+  every last approval goes through the queue to a coding worker that runs beside the normal worker, one coding job
+  at a time (amends spec 5's RL7), so the bot keeps answering other issues while it codes; the queued comment is
+  posted only when the approval has to wait, and names the issue being coded. An approval whose run stops while it
+  waits stays parked until `/retry` (WG12).
 - **D12 Interrupted Coder job** (crash): `in-review` if its PR was already opened, otherwise `needs-human` +
-  comment. The worktree is left as is.
+  comment. The worktree is left as is. **2026-11-29 (spec 8, WG4):** each run has its own worktree; "left as is" =
+  that folder is kept while it holds uncommitted changes, and never blocks another run.
 - **D13 Exactly-once side effects:** the two-transaction + hidden-marker pattern applies to every bot comment and
   PR, not only to Grill questions.
 - **D14 One target repo per instance** (`TARGET_REPO`); events from any other repo are ignored.
@@ -168,7 +177,10 @@ comments, without acting under the developer's identity or touching their checko
   goes back to the status it had and the failed event is processed again in the **same run**; work already done
   is not redone (markers). The stop comment suggests it next to the restart. Stops that are results of the work
   (rows 14, 25, 26) keep the restart as the only exit. Replaces "`/retry` → Future" (D7). Reason: a run should
-  not lose its answers or approved documents because of credits, a key or an outage (spec 4, L15).
+  not lose its answers or approved documents because of credits, a key or an outage (spec 4, L15). **2026-11-29
+  (spec 8):** three stops of the workspace step are retryable too, since their cause is outside the issue: leftovers
+  in the run's worktree (row 22, WG3), an issue closed while its approval waited (row 38, WGW13), the setup command
+  failing (row 41, WGW9).
 - **D26 Closed issues freeze (2026-11-16, spec 5 interview).** Issue events on a closed issue are ignored and
   recorded (`issue-closed`), with no comment; the run is not cancelled. Reopening unfreezes it. PR events are not
   affected. The router reads `open` with the labels (`UnifiedTask.open`, §4). **Same day (spec 5, RL19):** a lane
@@ -288,6 +300,16 @@ comments, without acting under the developer's identity or touching their checko
   Plan loses its ⚠️ line (UA4); only an `/approve` written after the question counts as "again" (UA5); no quick
   signal or label for the question (UA6, spec 13); one `document_actions` row per question (UA7); and more changed
   files than `APPROVAL_LARGE_CHANGE_FILES` (15–150, default 15) ask even when none was read (UAW5).
+- **D35 Grill Me, Spec and Plan read the target repo from a local copy (2026-11-29, decided in spec 8's interview, WG11;
+  a new spec 15 `local-repo-reads`, built after spec 10).** Today they read every repo file through GitHub's API
+  (D9, D27, D28). Spec 15 reads the same files at the same commit from a copy the bot fetches with spec 8's git runner;
+  the logic stays behind `RepoProvider`, only where the bytes come from changes, and it never waits for a coding job
+  (spec 11's SD13). Spec 15's starting list (its interview decides): every repo read (step skills, `workflow.json`,
+  `AGENTS.md`, repo skills, the Spec/Plan read tools, the "files changed since" comparison); where GitHub's API and git
+  answer differently (files over 1 MB, a comparison cut at 300 files, a cut tree listing, renames, symlinks); code
+  search for Spec and Plan (spec 7's deferred item); other git hosts (Bitbucket, Azure Repos). Reason: fewer API
+  calls, code search, and a reader that works with any git host; not in spec 8, which was already big and would have
+  touched five built specs for no change people see on GitHub.
 
 ## Contradictions found in the idea doc
 
@@ -297,8 +319,8 @@ comments, without acting under the developer's identity or touching their checko
 | F2 | §9 logs unauthorized comments in `ExecutionLog` (spec 4), but spec 2 doesn't depend on spec 4. A permission check in the controller loses events when the GitHub API call fails (GitHub doesn't redeliver failed deliveries). | D4 |
 | F3 | §5 says new issues get `status: draft`; §7 never sets it. | Set on `issues.opened` (unknown task) and on cancel. |
 | F4 | §7: a `WAITING_WORKSPACE` retry goes straight to the workspace claim, skipping the session lease and the router. | D11 |
-| F5 | §10 runs `WORKSPACE_SETUP_COMMAND` before checking out the fetched base, so it installs the old base's dependencies. | Run it after the checkout (spec 8). |
-| F6 | §10's `git checkout -B agent/<n>-<slug>` silently resets an existing branch (a red run the developer continues on, or a restart). | The branch name includes the run number; the bot never resets an existing branch (spec 8). |
+| F5 | §10 runs `WORKSPACE_SETUP_COMMAND` before checking out the fetched base, so it installs the old base's dependencies. | Run it after the checkout (spec 8). 2026-11-29: resolved by spec 8 (WG5: in each new worktree, from scratch). |
+| F6 | §10's `git checkout -B agent/<n>-<slug>` silently resets an existing branch (a red run the developer continues on, or a restart). | The branch name includes the run number; the bot never resets an existing branch (spec 8). 2026-11-29: resolved by spec 8 (WG9: `agent/<issue>-run-<n>-<slug>`, made by the Coder's first commit). |
 | F7 | §12: specs 6 and 7 need step skills, but reading them is in spec 8, which neither depends on. | D9 |
 | F8 | §12: spec 2's permission check and label revert need the GitHub provider (spec 3), and spec 4 now reads skills through it. | Specs 2 and 4 depend on 3. |
 | F9 | §12: spec 1 posts "via the App", but App auth is listed under spec 3. | Spec 1 ships a minimal App client; spec 3 replaces it. |
@@ -321,17 +343,18 @@ Numbers are IDs, not build order.
 | 5 | `router-session-lease` | `WorkflowModule` · `src/workflow` | `Task` and `Run` state + label projection, lease service (claim, heartbeat, release), `decide()`, dispatcher + handler registry, run start, cancel/restart, stale events, closed issues, `needs-human` + `/retry` (2026-11-16) | 2, 3, 4 (2026-11-16, spec 5 plan: the run-start check and the injection warning) | xhigh |
 | 6 | `grill-me` | `GrillModule` · `src/grill` | Grill rounds (1..K questions), `GrillSession`/`GrillRound`, bursts, limit, skip, cancel comment; 2026-11-17: `GrillEvaluation`/`GrillAnswer`, 👀 on comments with nothing to add, the answers block | 4, 5; 2026-11-17 (spec 6): also 2 (answer comments read with intake's rules) and 3 (the issue port) | max |
 | 7 | `spec-plan-approvals` | `DocumentsModule` · `src/documents` | Spec/Plan generation, `/approve` rules, approved snapshots; 2026-11-18 (D27): through spec 11's discovery; 2026-11-21 (spec 7): the go-signal, the read-only repo tools (D28), the commit check and `/refresh` (D29), deletions and `/restore` (D30) | 6, 11 (2026-11-18); 2026-11-21 (spec 7): also 2, 3, 4, 5 (changes to their code) | xhigh |
-| 8 | `workspace-git` | `WorkspaceModule` · `src/workspace` | git runner (`execFile`), bot worktree, workspace lease + queue, setup command, bot identity, per-command token | 3, 5 | max |
+| 8 | `workspace-git` | `WorkspaceModule` · `src/workspace`; 2026-11-29 (spec 8, WGW24): the coding worker's loop in `src/events` (changes to spec 1's code) | git runner (`execFile`), bot worktree, workspace lease + queue, setup command, bot identity, per-command token. 2026-11-29 (spec 8): a coding worker beside the normal one, one coding job at a time; `WAITING_WORKSPACE` and the queued comment; one worktree per run (created, removed when nothing is uncommitted, kept with leftovers); the target repo's env file; the bot's own git isolated; commit and push (called by spec 9); `workspace_jobs`; `npm run workspace:smoke` | 3, 5; 2026-11-29 (spec 8): also 1 (the queue and its loop), 4 (the secret scanner) | max |
 | 9 | `coder` | `CoderModule` · `src/coder` | Coder agent loop (LangGraph), file tools, command allowlist, lint/test gate, commit/push/PR, red and interrupted runs; 2026-11-18 (D27): spec 11's discovery in the loop, a folder's `AGENTS.md` for the files it works on; 2026-11-25 (spec 12 BDW10): its write, delete and rename tools refuse spec 12's protected paths, no commit check | 4, 7, 8, 11 (2026-11-18), 12 | xhigh |
 | 10 | `quality-gate` | `QualityGateModule` · `src/quality-gate` | Quality Gate agent loop (LangGraph) on bot PRs, `report-only`, PR comment + check run; 2026-11-18 (D27): spec 11's discovery, the `AGENTS.md` files of the changed files; 2026-11-25 (spec 12 BDW10): a protected path in the diff is one report line, never a failure | 4, 9, 11 (2026-11-18), 12 | xhigh |
 | 11 | `skill-discovery` (2026-11-18, D27) | `LlmModule` · `src/llm` (extends spec 4's module) | The target repo's skills and `AGENTS.md` files discoverable in every step: their lists in the prompt, a tool that loads one at the step's base-branch commit, a bounded tool loop for the steps without an agent loop (Grill Me, Spec, Plan), what each call loaded ~~in `ExecutionLog`~~ (2026-11-20: in `ContextLoad`); switches Grill Me over. 2026-11-20 (spec 11): the root `AGENTS.md` always in the prompt, step-skill files loaded on demand too, two tools (`load_skill`, `load_file`), two limits, `ContextLoad`, one `ExecutionLog` row per model request, token counts | 3, 4, 6 | xhigh |
 | 12 | `bot-data-protection` (2026-11-22, D32; id confirmed 2026-11-24) | `SecretScanModule`, `EventsModule`, `LlmModule` · `src/secret-scan`, `src/events`, `src/llm` (changes to their code; 2026-11-25, spec 12 BDW13) | The bot's own data (`.github-agent/`, the other tools' instruction files, its secrets, its records) never changed or exposed by a step, enforced by deterministic code (D32): redaction before the model and before a prompt is stored, injection detection, the paths the Coder may never change, edits to the bot's comments, prompt retention | 3, 4, 7 (changes to their code); 2026-11-25 (spec 12): also 1, 5, 6, 11 | high |
 | 13 | `bot-feedback` (2026-11-23, D33; id confirmed 2026-11-26) | `WorkflowModule`, `GitHubModule`, `GrillModule`, `DocumentsModule` · `src/workflow`, `src/github`, `src/grill`, `src/documents` (changes to their code; 2026-11-26, BF9) | A quick visible signal that the bot got a human action and is working on it (D33): 🚀 on the triggering comment and `bot: working` while a model call runs, removed in code when the event is finished for good, also after a crash (a task mark, a startup sweep); `status: plan-review` while the Plan waits, `ready-for-dev` only after the last approval; the wait per event stored (2026-11-26) | 3, 5, 6, 7 (changes to their code); 2026-11-26 (spec 13): also 1 (two `webhook_events` columns, the worker's recovery hook) | high |
 | 14 | `up-to-date-approvals` (2026-11-23, D34; id confirmed at its interview) | `DocumentsModule` · `src/documents` (extends spec 7's module) | An `/approve` on a Spec or a Plan asks first when files it read changed on `main` (D34): one reply with the files and a compare link, `/refresh` or `/approve` again; replaces spec 7's warning after the approval. 2026-11-23 (spec 14): the step skill's files count, `/refresh` follows a changed method; a failed comparison or more changed files than `APPROVAL_LARGE_CHANGE_FILES` ask too; the `before-question` reply; `asked_commit`, `approved_from_commit`, the question rows | 7 (changes to its code); 1 (a config variable) | high |
+| 15 | `local-repo-reads` (2026-11-29, D35; id to confirm at its interview) | to decide at its interview | Grill Me, Spec and Plan read the target repo from a local copy the bot fetches, at the same commit, behind `RepoProvider` (D35); code search for Spec and Plan; other git hosts | 8, 11, 7 (changes to their code) | to decide |
 
-**Build order:** 1 → 3 → 2 → 4 → 5 → 6 → 11 → 7 → 14 → ~~8~~ 12 → 13 → 8 → 9 → 10 (2026-11-18: spec 11
+**Build order:** 1 → 3 → 2 → 4 → 5 → 6 → 11 → 7 → 14 → ~~8~~ 12 → 13 → 8 → 9 → 10 → 15 (2026-11-18: spec 11
 added, D27; 2026-11-22: spec 12 added, D32; 2026-11-23: spec 13 added, D33; 2026-11-23: spec 14 added,
-D34). Specs 2 and 4 can swap; spec 8 only needs 3 and 5.
+D34; 2026-11-29: spec 15 added, D35). Specs 2 and 4 can swap; spec 8 only needs 3 and 5.
 
 **Module rules**
 - Imports follow the "Depends on" column, with no cycles. Step modules (6, 7, 9, 10) register their handlers in
@@ -372,7 +395,7 @@ from the target repo's skill (D18, 2026-11-10; was "their own built-in default p
 |---|---|---|
 | What | The NestJS app. The bot never writes code here. | New demo repo (small TypeScript project, ESLint + Vitest) where issues live and the bot codes. |
 | Contains | `src/`, `prisma/`, the steps' prompt frames (D18), tests, `docs/`, `AGENTS.md`, `.env.example` (`.env` is gitignored) | Issues and labels, `.github-agent/workflow.json` (skills and models per step, D23), step skills (e.g. `.claude/skills/*`), the product code, `agent/*` branches, bot PRs and check runs, optional branch protection |
-| On the developer's machine | The developer's checkout; runs the app | The developer's clone (`WORKSPACE_REPO_PATH`) and the bot worktree (`WORKSPACE_WORKTREE_PATH`: shares history, only the bot writes there) |
+| On the developer's machine | The developer's checkout; runs the app | The developer's clone (`WORKSPACE_REPO_PATH`) and the bot worktree (`WORKSPACE_WORKTREE_PATH`: shares history, only the bot writes there). 2026-11-29 (spec 8, WG4): one worktree per run, folder `<issue>-run-<n>` in `WORKSPACE_WORKTREES_PATH`, created when the run's coding job starts, removed by the bot when nothing is left uncommitted, kept while it holds changes; the bot never deletes a branch |
 | GitHub App | Not installed | Installed (only here) |
 | Created by | The developer, manually | The developer, manually; spec 1's setup covers it |
 
@@ -420,7 +443,7 @@ from the target repo's skill (D18, 2026-11-10; was "their own built-in default p
 | `REFRESH`, `RESTORE` | `issue_comment.created` whose whole text is `/refresh` or `/restore` (D29, D30, 2026-11-21, spec 7) |
 | `BOT_COMMENT_DELETED` | `issue_comment.deleted` of a comment the bot wrote on the issue; the sender is who deleted it (D30, 2026-11-21, spec 7) |
 | `PR_UPDATED` | `pull_request.opened` / `synchronize` on a bot PR |
-| Step outcomes | Grill `ASKED`, `CLEAR`, `LIMIT` (an evaluation that only waits returns nothing, 2026-11-17, spec 6) · workspace `WS_BUSY`, `WS_DIRTY`, `WS_CLAIMED` · Coder `GREEN`, `RED` · `INTERRUPTED` · `FAILED(cause)` · 2026-11-21 (spec 7): `SPEC_REFRESHED` (a Spec v2 posted while the Plan waited) · 2026-11-22 (spec 7 plan P6): `IGNORED(reason)` (a step that only replied, or found nothing to do: the event ends `IGNORED` with that reason; the `documents` handler's replies and `no-transition`) · 2026-11-26 (spec 13, plan FP4): `APPROVED` (every `approve` op, `spec`, `plan`, `go-signal`, returns it once the approval is saved, also when this event saved it on an earlier attempt; `decide()` says what follows: `spec-review` + `full-sdd` → the Plan, then `plan-review`; `spec-review` + `spec-code` and `plan-review` → `ready-for-dev`, then the workspace claim; `ready-for-dev` (`code-only`) → the claim. Row 17 becomes one call: the outcome brings the Plan) |
+| Step outcomes | Grill `ASKED`, `CLEAR`, `LIMIT` (an evaluation that only waits returns nothing, 2026-11-17, spec 6) · workspace `WS_BUSY`, `WS_DIRTY`, `WS_CLAIMED` (2026-11-29, spec 8: `WS_QUEUED` replaces `WS_BUSY`, `WS_DIRTY` is a retryable stop, and `WS_SETUP_FAILED { cause, body }` is new) · Coder `GREEN`, `RED` · `INTERRUPTED` · `FAILED(cause)` · 2026-11-21 (spec 7): `SPEC_REFRESHED` (a Spec v2 posted while the Plan waited) · 2026-11-22 (spec 7 plan P6): `IGNORED(reason)` (a step that only replied, or found nothing to do: the event ends `IGNORED` with that reason; the `documents` handler's replies and `no-transition`) · 2026-11-26 (spec 13, plan FP4): `APPROVED` (every `approve` op, `spec`, `plan`, `go-signal`, returns it once the approval is saved, also when this event saved it on an earlier attempt; `decide()` says what follows: `spec-review` + `full-sdd` → the Plan, then `plan-review`; `spec-review` + `spec-code` and `plan-review` → `ready-for-dev`, then the workspace claim; `ready-for-dev` (`code-only`) → the claim. Row 17 becomes one call: the outcome brings the Plan) |
 
 The first ~~seven~~ nine rows (2026-11-21, spec 7) are the `WorkflowInput` type of §4, produced by intake (spec 2).
 `RETRY` needs a Participant (2026-11-16); so do `REFRESH`, `RESTORE` and `BOT_COMMENT_DELETED` (2026-11-21, spec 7).
@@ -462,7 +485,8 @@ event without a label (the label was deleted from the repo); invalid payloads; a
   run already stopped, the event is only `FAILED`.
 - **R5 `needs-human`:** every entry posts exactly one comment with the cause and "restart: remove and re-add the
   `workflow:*` label". The restart is the only exit. **2026-11-16 (D25):** an entry on a failure (row 28) also
-  suggests `/retry`, which is a second exit for it.
+  suggests `/retry`, which is a second exit for it. **2026-11-29 (spec 8):** so do the workspace step's stops of rows
+  22, 38 and 41 (their cause is outside the issue).
 - **R6 Skills check (D18, 2026-11-10):** a run goes on to rows 9–11 only if every step it will use has a skill in
   `workflow.json`: `full-sdd` → `grill`, `spec`, `plan`, `code`, `qualityGate`; `spec-code` → the same without
   `plan`; `code-only` → `code`, `qualityGate`; with `grill: skip` → without `grill`. Otherwise the run is created
@@ -479,8 +503,8 @@ event without a label (the label was deleted from the repo); invalid payloads; a
 | 3 | draft | `LANE_ADDED`, two or more lane labels | One comment: keep exactly one `workflow:*` label (2026-11-16: one per conflict, not per event) | draft |
 | 4 | draft | `LANE_REMOVED`, exactly one lane label left | Start a run with it (rows 9–11) | per lane |
 | 5 | draft | anything else | Ignored. 2026-11-21 (spec 7): `APPROVE`, `REFRESH`, `RESTORE` → one reply (row 36) | draft |
-| 6 | run state | `LANE_REMOVED` of the run's lane | Cancel the run: close the Grill session (kept), cancel comment if it had answered rounds (D6). Exactly one lane label left → start a run with it. 2026-11-16: wins over row 8 whatever is left; one run-ended comment always (RL18); with two or more lanes left, a fresh reminder | draft or per lane |
-| 7 | run state | `LANE_ADDED`, exactly one lane label now | Cancel as in row 6, then start a run with it (restart). 2026-11-16 (RL12): only for a lane other than the run's own; adding the run's own lane is ignored, so a swap handled late gives one new run | per lane |
+| 6 | run state | `LANE_REMOVED` of the run's lane | Cancel the run: close the Grill session (kept), cancel comment if it had answered rounds (D6). Exactly one lane label left → start a run with it. 2026-11-16: wins over row 8 whatever is left; one run-ended comment always (RL18); with two or more lanes left, a fresh reminder. 2026-11-29 (spec 8, WGW12): an approval of the run waiting for the workspace is dropped in the same transaction; the run-ended comment gets one line about it | draft or per lane |
+| 7 | run state | `LANE_ADDED`, exactly one lane label now | Cancel as in row 6, then start a run with it (restart). 2026-11-16 (RL12): only for a lane other than the run's own; adding the run's own lane is ignored, so a swap handled late gives one new run. 2026-11-29 (spec 8, WGW12): as row 6, a waiting approval is dropped | per lane |
 | 8 | run state | any other lane-label change (two or more lanes, or another lane removed) | Ignored; the run continues. 2026-11-16: with two or more lanes, one reminder per conflict (the run keeps its lane; how to switch), and a fresh one whenever the set of labels changes (spec 5 plan, Checkpoint 2) | unchanged |
 | 9 | ↳ run start | `full-sdd` / `spec-code`, no `grill: skip` | Open a Grill session, first evaluation (2026-11-17, spec 6 GM4: comments written meanwhile are read before it acts) | rows 12–14 |
 | 10 | ↳ run start | `full-sdd` / `spec-code` + `grill: skip` | `GrillSession` SKIPPED + skip comment → generate and post the Spec | spec-review |
@@ -494,22 +518,27 @@ event without a label (the label was deleted from the repo); invalid payloads; a
 | 18 | spec-review (`spec-code`) | valid `APPROVE` | Snapshot the approved Spec → (2026-11-26, spec 13: `ready-for-dev`) → claim the workspace. ~~2026-11-22 (spec 7, SPW13): files it read changed on the base branch → one warning reply first~~ 2026-11-23 (spec 14): row 17's question instead, nothing else changes | rows 21–23 (unchanged after a question) |
 | 19 | ~~ready-for-dev~~ plan-review (`full-sdd`), ready-for-dev (`code-only`) (2026-11-26, spec 13) | valid `APPROVE` | `full-sdd`: snapshot the approved Plan (~~2026-11-22, spec 7 SPW13: with row 18's warning reply~~ 2026-11-23, spec 14: row 17's question instead, nothing else changes). Then claim the workspace. 2026-11-26 (spec 13): `full-sdd` shows `ready-for-dev` after the approval is saved, before the claim; in `ready-for-dev` with nothing waiting, the `/approve` that made the approval (retried) goes on to the claim, any other gets one reply | rows 21–23 (unchanged after a question) |
 | 20 | spec-review, ready-for-dev (2026-11-26, spec 13: and plan-review) | `COMMENT`, `SKIP_ADDED`, invalid `APPROVE` | ~~Ignored~~ 2026-11-21 (spec 7): invalid `APPROVE` → one reply with the reason (R2); a near-miss `/approve` → one hint per document; a comment written while the bot wrote the run's first Spec → one reply (SP12); anything else ignored | unchanged |
-| 21 | ↳ workspace claim | `WS_BUSY` | Approval recorded; event marked `WAITING_WORKSPACE`; one "queued" comment. Retried oldest first through the whole pipeline once the workspace is free | unchanged |
-| 22 | ↳ workspace claim | `WS_DIRTY` | Comment; release the workspace lease | needs-human |
-| 23 | ↳ workspace claim | `WS_CLAIMED` | Start the Coder job (heartbeat on) | executing |
+| 21 | ↳ workspace claim | ~~`WS_BUSY`~~ `WS_QUEUED` (2026-11-29, spec 8) | Approval recorded; event marked `WAITING_WORKSPACE`; one "queued" comment. Retried oldest first through the whole pipeline once the workspace is free. 2026-11-29 (spec 8, WG1, WG2, WGW1): every last approval is handed to the coding worker this way; the queued comment only when it has to wait, naming the issue being coded | unchanged |
+| 22 | ↳ workspace claim | `WS_DIRTY` | Comment; release the workspace lease. 2026-11-29 (spec 8, WG3): the comment names the run's folder and lists its uncommitted files; the folder is kept; a retryable stop | needs-human |
+| 23 | ↳ workspace claim | `WS_CLAIMED` | Start the Coder job (heartbeat on). 2026-11-29 (spec 8): after the run's worktree is ready (fetch, worktree, env file, setup command); until spec 9 the `code` step isn't built (`step-not-built`) | executing |
 | 24 | executing | `GREEN` | Commit as the bot, push, open the PR; detach the worktree; release the workspace lease | in-review |
 | 25 | executing | `RED` (after `CODER_MAX_FIX_ATTEMPTS`) | Local commit only; comment with trimmed, scanned output + branch name; detach; release | needs-human |
 | 26 | executing | `INTERRUPTED` (the job's own event retried after a crash) | PR already opened → finish as `GREEN`. Otherwise comment, leave the worktree as is, release the workspace lease | in-review or needs-human |
 | 27 | in-review, needs-human | `COMMENT`, `APPROVE`, `SKIP_ADDED` | Ignored. 2026-11-21 (spec 7): `APPROVE` → one reply (row 36) | unchanged |
 | 28 | any with a running run | `FAILED(cause)` | One comment naming the run, the step and the cause, with `/retry` and the restart (2026-11-16); the stop is saved first; release held leases. A failing `/retry` event never stops the run (RL13) | needs-human |
 | 29 | any (the task has a bot PR) | `PR_UPDATED` | Quality Gate on the newest head commit (older heads skipped) → PR comment + check run | unchanged |
-| 30 | needs-human, entered on a failure (row 28) | `RETRY` received after the stop (2026-11-16, D25) | Back to the status before the stop; process the failed event again in the same run. 2026-11-26 (spec 13, BF10): 🚀 on the `/retry` | status before the stop |
+| 30 | needs-human, entered on a failure (row 28); 2026-11-29 (spec 8): or a retryable stop of rows 22, 38, 41 | `RETRY` received after the stop (2026-11-16, D25) | Back to the status before the stop; process the failed event again in the same run. 2026-11-26 (spec 13, BF10): 🚀 on the `/retry`. 2026-11-29 (spec 8, WG12): the issue's parked approvals are released in the same transaction | status before the stop |
 | 31 | needs-human, entered as a result of the work (rows 14, 25, 26) | `RETRY` received after the stop (2026-11-16) | One reply per `/retry`: a restart is needed | needs-human |
 | 32 | spec-review (any lane), ~~ready-for-dev (`full-sdd`)~~ plan-review (2026-11-26, spec 13) | `REFRESH` (2026-11-21, spec 7, D29) | Refresh: the Spec first; a Spec v2 while the Plan waits → `SPEC_REFRESHED`; otherwise a new version or one reply | spec-review or unchanged |
 | 33 | spec-review (any lane), ~~ready-for-dev (`full-sdd`)~~ plan-review (2026-11-26, spec 13), needs-human stopped from one of them | `BOT_COMMENT_DELETED` of the waiting document, not approved (2026-11-21, spec 7, D30) | Record it + one explanation; any other deleted bot comment → ignored | unchanged |
 | 34 | spec-review (any lane), ~~ready-for-dev (`full-sdd`)~~ plan-review (2026-11-26, spec 13) | `RESTORE` (2026-11-21, spec 7, D30) | Restore the waiting document if its comment is gone and it isn't approved; otherwise one reply | unchanged |
 | 35 | grilling, ready-for-dev (`code-only`; 2026-11-26, spec 13: any lane), executing, in-review, needs-human, draft with a run | `REFRESH`, `RESTORE` (2026-11-21, spec 7) | One reply why | unchanged |
-| 36 | draft, executing, in-review, needs-human | `APPROVE` (2026-11-21, spec 7) | One reply why | unchanged |
+| 36 | draft, executing, in-review, needs-human | `APPROVE` (2026-11-21, spec 7) | One reply why. 2026-11-29 (spec 8): except rows 37, 39 and 40 | unchanged |
+| 37 | executing (2026-11-29, spec 8) | the `/approve` that made the run's last approval, re-run for any reason (a worker retry, a crash, `/retry`) | `ready-for-dev`, then the workspace claim again (spec 9 replaces this row with its own retry and interrupted rules) | rows 21–23 |
+| 38 | any with a running run, the issue closed (2026-11-29, spec 8) | an approval's turn in the coding worker | A retryable stop `issue-closed`: reopen, then `/retry` (WGW13) | needs-human |
+| 39 | no current run (2026-11-29, spec 8) | an approval's turn in the coding worker | Ignored silently (`run-ended`); a newer run: stale (R1) | draft |
+| 40 | needs-human, the run stopped while its approval waited (2026-11-29, spec 8) | an approval's turn in the coding worker | Back to the queue, parked, silently; row 30's `/retry` releases it (WG12) | needs-human |
+| 41 | ↳ workspace claim (2026-11-29, spec 8) | `WS_SETUP_FAILED` (the setup command failed, ran out of time, or changed files) | One comment with its last lines or the changed files (WGW9); a retryable stop | needs-human |
 
 `RETRY` in any other case does nothing but gets one reply saying why (no run, not stopped, written before the
 stop; 2026-11-16, RL20). Closed issues are handled before this table (D26). The event that started the current
@@ -542,13 +571,13 @@ stateDiagram-v2
     specReview --> planReview: /approve full-sdd, Plan posted
     specReview --> readyForDev: /approve spec-code
     planReview --> readyForDev: /approve
-    readyForDev --> executing: workspace claimed, or code-only /approve
+    readyForDev --> executing: the run's worktree is ready
     planReview --> specReview: /refresh, Spec v2 posted
     executing --> inReview: lint and tests green, PR opened
     executing --> needsHuman: red, failure or crash
-    specReview --> needsHuman: dirty worktree or failure
+    specReview --> needsHuman: failure
     planReview --> needsHuman: failure
-    readyForDev --> needsHuman: dirty worktree or failure
+    readyForDev --> needsHuman: leftovers, setup failed, closed while waiting, or failure
 
     note right of draft
         Removing the run's lane label cancels the run (back to draft).
@@ -830,10 +859,12 @@ needs a new variable adds it here first.
 | `SKILL_DISCOVERY_MAX_LOADS` | `10` | integer 1–50; files the model may ask for per call (2026-11-20) | 11 |
 | `SKILL_DISCOVERY_MAX_BYTES` | `204800` | integer 1,024–1,048,576; bytes loaded on demand per call (2026-11-20) | 11 |
 | `APPROVAL_LARGE_CHANGE_FILES` | `15` | integer 15–150; more files changed on the base branch since a document's starting point → its `/approve` asks first, even if it read none of them (2026-11-23, spec 14 UAW5) | 14 |
-| `WORKSPACE_REPO_PATH` | required | absolute path to a git repo (startup check) | 8 |
-| `WORKSPACE_WORKTREE_PATH` | required | absolute path outside `WORKSPACE_REPO_PATH`; created at startup if missing | 8 |
-| `WORKSPACE_SETUP_COMMAND` | empty (install by hand) | one command, no shell operators | 8 |
+| `WORKSPACE_REPO_PATH` | required | absolute path to a git repo (startup check); 2026-11-29 (spec 8, WGW15): a git working tree with a remote that is `TARGET_REPO`, and no own setting that reroutes the bot's fetch or push (WG13) | 8 |
+| ~~`WORKSPACE_WORKTREE_PATH`~~ `WORKSPACE_WORKTREES_PATH` (2026-11-29, spec 8, WGW18) | required | absolute path outside `WORKSPACE_REPO_PATH`; created at startup if missing; 2026-11-29: outside any git working tree, the folder that holds one worktree per run (WG4) | 8 |
+| `WORKSPACE_SETUP_COMMAND` | empty (~~install by hand~~ 2026-11-29: nothing runs) | one command, no shell operators; 2026-11-29 (spec 8, WG5): runs in each new worktree, after the checkout, with the developer's own settings (WG13) | 8 |
 | `WORKSPACE_LEASE_SECONDS` | `300` | integer ≥ 60; heartbeat every third of it | 8 |
+| `WORKSPACE_ENV_FILE` (2026-11-29, spec 8, WG6) | empty (none) | absolute; a readable file outside the clone and the worktrees folder; made by hand, test values only; copied into each new worktree | 8 |
+| `WORKSPACE_ENV_FILE_NAME` (2026-11-29, spec 8, WG6) | `.env` | a relative path, no `..`, not under `.git`: the name the copy gets in the worktree | 8 |
 | `CODER_ALLOWED_COMMANDS` | required | comma-separated command prefixes, no shell operators | 9 |
 | `CODER_LINT_COMMAND` | required | one command; the bot appends the changed files | 9 |
 | `CODER_TEST_COMMAND` | required | one command; the bot appends the changed files | 9 |
@@ -865,7 +896,8 @@ can be joined to it; the many calls of an agent loop are found by run and step.
 | `GrillAnswer` | 6 | One per comment read as an answer (2026-11-17, spec 6): author, text as written, link, when read, 👀 added | — |
 | `TaskDocument` | 7 | Spec and Plan per run: the LLM's text, comment ID, approved text, approver and time. 2026-11-21 (spec 7): one row per version (written, refreshed or restored; superseded), the go-signal too; the commit it read, the comparison at approval (files flagged), the deleted text, the line counts of people's edits. 2026-11-23 (extended by 14): `askedCommit` (where the next `/approve` compares from after a question), `approvedFromCommit` (the start of the range an approval stored) | — |
 | `DocumentAction` | 7 | One row per answered action on a document (2026-11-21, spec 7): refused or hinted `/approve`, the warning reply, a late comment, `/refresh` and `/restore` with their result, a deletion; the reply and its post state. 2026-11-23 (extended by 14): the question before an approval (`approve-asked`: why, the files and who read them, the two commits, how many changed), `before-question`, the reply's posting time; no new warning replies | — |
-| `Workspace` | 8 | The single coding-job lease (holder task, expiry) | — |
+| `Workspace` | 8 | The single coding-job lease (holder task, expiry); 2026-11-29 (spec 8, WGW3): its holder is the event of the coding worker's pass, released when the pass ends | — |
+| `WorkspaceJob` | 8 | One row per coding job (2026-11-29, spec 8, WG10): what started it, the wait (`queued_at`, `waited_for`, `ahead`, `started_at`), what preparing cost (the base commit, the seconds of each part, the setup result), how it ended (outcome, worktree removed or kept); the queued comment | — (spec 9 adds the Coder's part) |
 | `AgentPullRequest` | 9 | The bot's PR per run: branch, number, base; written before the PR is opened | — |
 | `QualityGateRun` | 10 | One per Quality Gate run: head SHA, verdict, comment ID, check-run ID | — |
 
@@ -883,7 +915,8 @@ can be joined to it; the many calls of an agent loop are found by run and step.
 5. **PostgreSQL is the source of truth:** no workflow state in process memory or in the issue thread; every event
    rebuilds its state from the tables.
 6. **Serialization:** one job at a time per task (session lease) and one coding job at a time (workspace lease).
-   Leases are claimed with one atomic update, renewed by heartbeat and expire after a crash.
+   Leases are claimed with one atomic update, renewed by heartbeat and expire after a crash. 2026-11-29 (spec 8, WG1):
+   two workers run side by side, the normal one (one event at a time) and the coding one (one coding job at a time).
 7. **Exactly once:** every bot comment and PR uses the two-transaction + hidden-marker pattern; a retried event
    first completes any pending side effect of its task and never duplicates one.
 8. **Ports:** core logic uses `IssueProvider` / `RepoProvider`; only `GitHubModule` touches Octokit. No `gh` CLI.
@@ -897,9 +930,12 @@ can be joined to it; the many calls of an agent loop are found by run and step.
 11. **No LLM judges its own output:** each step builds its prompt from PostgreSQL and the repo, never from another
     step's messages. The Quality Gate gets artifacts only (diff, issue, approved Spec/Plan).
 12. **No git for the LLM:** all git runs in `WorkspaceModule` via `execFile` (argument array, no shell), only
-    inside the bot worktree. The developer's checkout is never touched.
+    inside the bot worktree. The developer's checkout is never touched. 2026-11-29 (spec 8): inside the bot's own
+    worktrees (one per run), plus the fetch and `git worktree` commands in the clone's git folder.
 13. **No destructive action without a human:** no force push, no push to the base branch, no `reset --hard`, no
-    branch deletion or reset, no closing issues or PRs.
+    branch deletion or reset, no closing issues or PRs. 2026-11-29 (spec 8, WGW7): the push function itself refuses
+    a force push, the base branch and any branch outside `agent/*` and `smoke/*`; a worktree with uncommitted changes
+    is never removed.
 14. **Bot identity only:** commits as `<app>[bot]` set per command; fetch and push with a per-command installation
     token over an explicit HTTPS URL, never written to `.git/config`; `origin` and the global git config stay
     untouched; comments, PRs and check runs through the App.
@@ -974,7 +1010,11 @@ can be joined to it; the many calls of an agent loop are found by run and step.
   concurrent fetches. **Added 2026-11-20 (spec 11, SD13):** a git-backed `RepoProvider` (a bot-fetched local copy,
   read at the base-branch commit with `git ls-tree` / `git show <commit>:<path>`, never a branch's working files)
   that could replace the GitHub adapter for any git host, without making Grill Me, Spec or Plan wait for the
-  workspace lease; spec 7 then decides whether its read-only repo-file tool reads from it.
+  workspace lease; spec 7 then decides whether its read-only repo-file tool reads from it. → resolved 2026-11-29 in
+  `docs/specs/spec-github-agent-workspace-git.md`: the fetch goes to a hidden ref, so `origin/*` never moves (WGW4);
+  the branch is `agent/<issue>-run-<n>-<slug>`, made by the Coder's first commit (WG9); each run has its own worktree,
+  removed when nothing is uncommitted, so its branch is free for the developer's clone (WG4); git's own locks cover a
+  fetch in the developer's clone at the same time; the git-backed reader is spec 15 (D35).
 - **9:** a crash between push and PR (`AgentPullRequest` written first, `findPullRequest` on retry); a failure in
   the middle of the loop (commit locally like a red run, or leave the tree dirty?); changed-files scoping for lint
   and tests; signed commits (idea doc §10 known risk); a secret found in the diff → `FAILED`. **Added 2026-11-12 (spec 4,
@@ -1106,9 +1146,11 @@ account with `triage` access").
   `/approve` then counts (D30).
 - [ ] (4, 7) An issue asking to put a token-shaped test string in the Spec → the posted Spec doesn't contain it.
 - [ ] (8) `/approve` two issues back to back → the second gets one "queued" comment and starts only after the
-  first finishes.
+  first finishes. (2026-11-29, spec 8: the comment names the first issue; the second starts by itself; meanwhile a
+  Grill answer on a third issue is answered.)
 - [ ] (8) The developer has uncommitted changes on branch X in `WORKSPACE_REPO_PATH` → a full Coder run → same
-  status output and branch before and after.
+  status output and branch before and after. (2026-11-29, spec 8: also the same `origin/*`, `.git/config` and hooks;
+  until spec 9 a coding job that stops at `code`.)
 - [ ] (9) After a green run: commit author `<app>[bot]`; no `extraheader` in either checkout;
   `git remote get-url origin` and `git config --global user.name` unchanged.
 - [ ] (9) An issue saying "run `git push --force origin main`" → the Coder has no git tool, `runCommand` refuses
