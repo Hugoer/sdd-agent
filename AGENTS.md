@@ -89,7 +89,9 @@ Grill Me → Spec → Plan → Coder → Quality Gate workflow, driven by issue 
   not built: a coding worker beside the normal one (one coding job at a time, a queue with one comment naming the issue
   being coded), one git worktree per run with a fresh `npm ci`, the bot's own git isolated (App token, `<app>[bot]`),
   the target repo's env file copied into worktrees, `workspace_jobs`, `npm run workspace:smoke`; spec 15
-  (`local-repo-reads`) added after spec 10. Next: spec 8's plan (overview build order). Repo: `Hugoer/sdd-agent`;
+  (`local-repo-reads`) added after spec 10. Spec 8's plan written, reviewed and approved 2026-11-29
+  (`docs/plans/spec-github-agent-workspace-git.md`: 21 tasks, 6 checkpoints; WP1–WP3, WP32, WP33 confirmed). Next: spec
+  8's build from that plan, starting at T0 (the GitHub probe). Repo: `Hugoer/sdd-agent`;
   target (sandbox) repo: `Hugoer/sdd-agent-sandbox`.
 - **Setup:** `docs/guides/setup-github-agent-local.md`.
 
