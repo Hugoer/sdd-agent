@@ -1194,18 +1194,30 @@ start per value)
   the same; GitHub's `main` still `cee239d`.)
 
 **A coding job, until spec 9 (WG4, WG5, WG8, WGW11)**
-- [ ] With uncommitted changes on a branch `wip` in your clone: `#A` (`code-only`) `/approve` on "Ready to code" →
+- [x] With uncommitted changes on a branch `wip` in your clone: `#A` (`code-only`) `/approve` on "Ready to code" →
   within seconds 🚀 on the `/approve` and `bot: working`; the folder `A-run-1` appears and `npm ci` runs there;
   `status: executing`; then "⚠️ Run 1 stopped at step `code`: this version of the bot has no `code` step yet.
   (`step-not-built`)"; `bot: working` off; `A-run-1` gone; NO `agent/` branch in `git branch`; NO queued comment;
   your clone: the same `git status --short`, still on `wip`, the same `origin/main`. The job row: `started_at` set,
   `queued_at` empty, `base_commit` = `main`'s head, `setup_ms` > 0, outcome `ready`, worktree `removed`.
-- [ ] `/retry` on `#A` → 🚀 on the `/retry`; a new job row; the same `code` stop as a new comment; NO "has nothing to
+  (2026-12-01, Checkpoint 4: `#A` = sandbox #101. 🚀 and `bot: working` 5 s after the `/approve`; `101-run-1` existed
+  13:13:34–13:14:24 and `npm ci` ran there (exit 0, 41.8 s); `status: executing`; the `code` stop word for word; `bot:
+  working` off; no `agent/` branch locally or on GitHub; no queued comment; the clone still on `wip` with ` M
+  README.md`, `origin/main` `cee239d`. The row: `started_at` set, `queued_at` empty, `base_commit` `cee239d` =
+  GitHub's `main`, `setup_ms` 41796, `ready`, `removed`.)
+- [x] `/retry` on `#A` → 🚀 on the `/retry`; a new job row; the same `code` stop as a new comment; NO "has nothing to
   approve" reply; the run isn't left in `executing`.
-- [ ] `#B` (`spec-code`) `/approve` the Spec → `ready-for-dev`, then the same path; the folder's files are `main`'s at
+  (2026-12-01, Checkpoint 4: on #101: 🚀 on the `/retry`; the labels `executing`, then `ready-for-dev` (row 37),
+  `executing`, `needs-human`; a second row `ready`/`removed`; two `code` stops; no "has nothing to approve".)
+- [x] `#B` (`spec-code`) `/approve` the Spec → `ready-for-dev`, then the same path; the folder's files are `main`'s at
   the job's start (`git -C <folder> rev-parse HEAD` = the row's `base_commit`, logged during the job).
-- [ ] An issue whose run stopped at `workspace` before spec 8 (one of sandbox #90–#100): `/retry` → the job runs,
+  (2026-12-01, Checkpoint 4: `#B` = #102 with `grill: skip`: Spec v1 in one model call; `/approve` → `ready-for-dev`,
+  the job; while `npm ci` ran, `git -C 102-run-1 rev-parse HEAD` = `cee239d37fad…` = the log's "fetched main at
+  cee239d" = the row's `base_commit`; then the `code` stop.)
+- [x] An issue whose run stopped at `workspace` before spec 8 (one of sandbox #90–#100): `/retry` → the job runs,
   then the `code` stop.
+  (2026-12-01, Checkpoint 4: sandbox #90, stopped at `workspace` on 2026-11-26 23:39: `/retry` → `ready-for-dev`, the
+  Plan's `/approve` re-run and handed off, the job (`npm ci` 3.6 s), the `code` stop; the row `ready`/`removed`.)
 
 **The queue (WG1, WG2, WGW1–WGW3, WGW12–WGW14)** — `#C`, `#D`, `#E` are `code-only` issues (no model call: "Ready to
 code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, review: the replies depend on the lane).
@@ -1231,33 +1243,61 @@ code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, rev
   back to the queue and starts first.)
 
 **Leftovers (WG3, WGW10)**
-- [ ] (slow) `kill -9` the app during `#G`'s job; put a file `scratch.txt` in the folder `G-run-1`; start the app →
+- [x] (slow) `kill -9` the app during `#G`'s job; put a file `scratch.txt` in the folder `G-run-1`; start the app →
   the WG3 comment on `#G` naming `G-run-1` and "New: `scratch.txt`"; the folder kept; the row `dirty`, worktree
   `kept`; the startup line lists `G-run-1` as kept.
-- [ ] `/retry` on `#G` without cleaning → the same stop as a new comment; delete `scratch.txt`, `/retry` → the folder
+  (2026-12-01, Checkpoint 4: `#G` = #103 with `sleep 60`: `kill -9` of the app at 13:33:12 while `sleep 60` (pid
+  70380) ran; `scratch.txt` put in `103-run-1`; at the start: `kept: 103-run-1` in the startup line, the approval back
+  in the coding queue (WP1), `bot: working` left for its event by the sweep (WGW21), the pass took the workspace
+  "again" (the same row) and first stopped the `sleep 60` still running ("left running by an earlier app: stopping its
+  process group", WP34); the WG3 comment naming `103-run-1` and "New: `scratch.txt`"; the folder kept; one row
+  `dirty`/`kept`.)
+- [x] `/retry` on `#G` without cleaning → the same stop as a new comment; delete `scratch.txt`, `/retry` → the folder
   is created again from `main` and the job runs (the `code` stop).
-- [ ] While `G-run-1` is kept, `#H`'s job runs in `H-run-1` (another issue isn't blocked).
+  (2026-12-01, Checkpoint 4: on #103: a second WG3 comment; with `scratch.txt` deleted, `/retry` → `103-run-1` removed
+  and made again from a fresh fetch of `cee239d`, the `code` stop; the rows `dirty`/`kept`, `dirty`/`kept`,
+  `ready`/`removed`.)
+- [x] While `G-run-1` is kept, `#H`'s job runs in `H-run-1` (another issue isn't blocked).
+  (2026-12-01, Checkpoint 4: `#H` = #104: its job ran in `104-run-1` with `103-run-1` kept, the `code` stop, its
+  folder removed.)
 
 **The setup command (WGW8, WGW9)**
-- [ ] `WORKSPACE_SETUP_COMMAND=false` → "⚠️ Run 1 stopped before coding: the setup command `false` failed (exit code 1)
+- [x] `WORKSPACE_SETUP_COMMAND=false` → "⚠️ Run 1 stopped before coding: the setup command `false` failed (exit code 1)
   in the bot's worktree `…-run-1`. Its last lines: (no output)", `/retry` and the restart line (`workspace-setup`); the
   folder removed. Back to `npm ci`, restart, `/retry` → the job runs.
-- [ ] `WORKSPACE_SETUP_COMMAND=npm ci --registry https://registry.invalid` → the stop shows npm's last lines in a code
+  (2026-12-01, Checkpoint 4: on #101: the comment word for word, the `/retry` and restart bullets once each,
+  `workspace-setup`, `101-run-1` removed; back to `npm ci`, restart, `/retry` → the `code` stop.)
+- [x] `WORKSPACE_SETUP_COMMAND=npm ci --registry https://registry.invalid` → the stop shows npm's last lines in a code
   block; your home folder appears as `~`, never `/Users/891944`; nothing in the block is a link or a mention.
-- [ ] `WORKSPACE_SETUP_COMMAND=npm version patch --no-git-tag-version` → a stop `workspace-setup-changed` naming
+  (2026-12-01, Checkpoint 4: with a warm npm cache that command installs from the cache, never asks the registry, and
+  the job reaches the `code` stop; with `--prefer-online` added (npm must ask the registry) it failed after ~70 s:
+  npm's last lines (`ENOTFOUND registry.invalid`, …) in a ```text block, `~/.npm/_logs/…` for its log; GitHub's
+  rendering of the comment: one code block, no link, no mention, no `/Users/891944`; the row keeps the full paths.)
+- [x] `WORKSPACE_SETUP_COMMAND=npm version patch --no-git-tag-version` → a stop `workspace-setup-changed` naming
   `package.json` and `package-lock.json`; the folder kept (remove it by hand after the row).
-- [ ] `WORKSPACE_SETUP_COMMAND=printenv GOOGLE_API_KEY` → the stop "failed (exit code 1)" with "(no output)": the
+  (2026-12-01, Checkpoint 4: `package-lock.json`, `package.json` named; `101-run-1` kept with both changed; the row
+  `failed`/`workspace-setup-changed`/`kept`; the log "kept (setup changed files)"; removed by hand with `git worktree
+  remove --force` (Hugo's OK).)
+- [x] `WORKSPACE_SETUP_COMMAND=printenv GOOGLE_API_KEY` → the stop "failed (exit code 1)" with "(no output)": the
   bot's key isn't in the command's environment.
+  (2026-12-01, Checkpoint 4: on #101: "the setup command `printenv GOOGLE_API_KEY` failed (exit code 1) … Its last
+  lines: (no output)".)
 
 **The env file (WG6)**
-- [ ] `WORKSPACE_ENV_FILE` → a file with `SANDBOX_TEST_SECRET=spec8-check-0001`, `WORKSPACE_SETUP_COMMAND=cat .env
+- [x] `WORKSPACE_ENV_FILE` → a file with `SANDBOX_TEST_SECRET=spec8-check-0001`, `WORKSPACE_SETUP_COMMAND=cat .env
   missing-file` → the stop "failed (exit code 1)"; its comment, the row's output and the log show
   `SANDBOX_TEST_SECRET=[REDACTED: env SANDBOX_TEST_SECRET]`; `spec8-check-0001` appears nowhere (the issue, the log, a
   dump of `workspace_jobs` and `webhook_events`).
-- [ ] (slow) The same env file, `WORKSPACE_SETUP_COMMAND=sleep 60`: during the minute, a plain `git status` in the
+  (2026-12-01, Checkpoint 4: `~/.config/sdd-agent/spec8-matrix.env` (removed after the checkpoint): the comment, the
+  row and the log show the blanked line; `spec8-check-0001` in no comment of #101, no instance log of the checkpoint,
+  and no row of any table.)
+- [x] (slow) The same env file, `WORKSPACE_SETUP_COMMAND=sleep 60`: during the minute, a plain `git status` in the
   folder shows `?? .env` (the sandbox doesn't ignore it); the job still counts the folder as clean, reaches the
   `code` stop and removes the folder, the copy with it (2026-11-27, review: the failing command left no moment to
   look).
+  (2026-12-01, Checkpoint 4: at 13:29:44 a plain `git status --short` in `101-run-1` showed `?? .env` (with Hugo's git
+  settings and with none), the copy `0600`; the job: "ready (setup 1 min 0 s)", the `code` stop, the folder and the
+  copy removed; the row `env_file` true, `ready`/`removed`.)
 - [x] `npm run test:integration` → the test "a commit holding the env file is refused" (a `.gitignore` with `!.env`)
   passes. (2026-11-29, Checkpoint 2: `test/workspace-commit.integration.spec.ts`, "refuses a commit that would hold the
   env file (a .gitignore with !.env): nothing committed (matrix E3)"; also with no env file configured, WP20.)
@@ -1269,6 +1309,9 @@ code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, rev
 - [ ] No issue keeps `bot: working` after its job; every approval that waited got exactly one queued comment.
 - [ ] Your clone's `.git/config` and `.git/hooks` are byte-identical (`shasum`) before and after the job rows (the
   `insteadOf` row puts its copy back).
+  (2026-12-01, Checkpoint 4: on `wip` with ` M README.md` from before #101's first job to after #104's: the branch,
+  the status, `origin/main`, the worktree list, `.git/config` and the 14 hooks identical; Checkpoint 5's job rows
+  complete it.)
 
 ## Success criteria
 

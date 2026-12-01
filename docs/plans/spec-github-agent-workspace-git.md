@@ -736,7 +736,7 @@ four suites. **Scope:** M (mechanical).
 ### Checkpoint 4: after T13–T15
 
 - [x] The four commands green. (2026-11-30: 2046 unit, 574 integration.)
-- [ ] **Sandbox (your OK for `gh` on the sandbox: issues, labels, comments, close/reopen; for writing a test env file
+- [x] **Sandbox (your OK for `gh` on the sandbox: issues, labels, comments, close/reopen; for writing a test env file
   in `~/.config/sdd-agent/`; and, in step 12, for `git worktree remove --force` of a folder the bot kept).** You stop
   `npm run dev` (the tunnel stays); I run my instance on 3000 with the dev database (`NO_COLOR=1`, a fresh log per
   start in `node_modules/.cache/sdd-agent-logs/`, `caffeinate -s -i -w <pid>`), `WORKSPACE_SETUP_COMMAND=npm ci`
@@ -777,7 +777,11 @@ four suites. **Scope:** M (mechanical).
   16. **You** (paste-ready block): back to `main` in your clone, your `wip` change as you like. I compare step 1's
       records: the same `.git/config` and hooks (I4's first half).
   Stop my instance.
-- [ ] You review and commit.
+  (2026-12-01: all 16 steps passed; `#A` = sandbox #101, `#B` #102, `#G` #103, `#H` #104, A4 on #90; steps 1 and 16
+  run by Claude in Hugo's clone (his "2A"), the clone back on `main`, clean, `wip` deleted; C2 needed
+  `--prefer-online`: with a warm npm cache, `npm ci --registry https://registry.invalid` installs without asking the
+  registry; each row's result is in the spec's matrix. The throwaway issues stay open for the review.)
+- [x] You review and commit. (2026-12-01: Claude committed at Hugo's request; the throwaway issues stay open.)
 
 ### Phase 5: The queue
 
