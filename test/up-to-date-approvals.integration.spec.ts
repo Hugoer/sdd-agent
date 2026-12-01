@@ -28,6 +28,7 @@ import { skillMd } from './fixtures/skills.js';
 import { captureLogs, laneAdded } from './grill-helpers.js';
 import {
   deliver,
+  deliverAndCode,
   drainDueNow,
   seedIssue,
   seedWorkflow,
@@ -221,7 +222,7 @@ describe('/approve asks first (spec 14)', () => {
     expect(compares()).toBe(1);
   });
 
-  it('the Plan waits, a file only the approved Spec read changed → ONE question; `/approve` again → the `workspace` stop, NO other reply, NO `approve-warning` row', async () => {
+  it('the Plan waits, a file only the approved Spec read changed → ONE question; `/approve` again → the job, then the `code` stop, NO other reply, NO `approve-warning` row', async () => {
     const issue = await planWaiting(4, ['src/index.test.ts'], ['src/index.ts']);
     seed('src/index.test.ts', 'export const t = 2;\n');
 
@@ -236,16 +237,16 @@ describe('/approve asks first (spec 14)', () => {
         'Plan v1 as it is.',
     );
 
-    await deliver(t, commentNow(4, 403, '/approve'));
+    await deliverAndCode(t, commentNow(4, 403, '/approve'));
 
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
     expect(replies(issue, 403)).toEqual([]);
     expect((await actionRows(t)).map(({ action }) => action)).toEqual([
       'approve-asked',
     ]);
   });
 
-  it('spec-code: a question, `/approve` again → the stop; `/retry` after another read file changed → the same stop, NO question', async () => {
+  it('spec-code: a question, `/approve` again → the job, then the `code` stop; `/retry` after another read file changed → the job again, the same stop, NO question', async () => {
     const issue = await specWritten(t, 5, {
       lane: 'spec-code',
       reads: ['src/index.ts', 'src/index.test.ts'],
@@ -254,29 +255,29 @@ describe('/approve asks first (spec 14)', () => {
     await deliver(t, commentNow(5, 501, '/approve'));
     expect(questions(issue)).toHaveLength(1);
 
-    await deliver(t, commentNow(5, 502, '/approve'));
-    expect(await run()).toMatchObject({ stopStep: 'workspace', stops: 1 });
+    await deliverAndCode(t, commentNow(5, 502, '/approve'));
+    expect(await run()).toMatchObject({ stopStep: 'code', stops: 1 });
     seed('src/index.test.ts', 'export const t = 2;\n');
 
-    await deliver(t, commentNow(5, 503, '/retry'));
+    await deliverAndCode(t, commentNow(5, 503, '/retry'));
 
     expect(questions(issue)).toHaveLength(1);
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
+      stopStep: 'code',
       stops: 2,
       retries: 1,
     });
     expect(await rows('plan')).toEqual([]);
   });
 
-  it('code-only: any change, `/approve` on the go-signal → the stop, NO question, no compare', async () => {
+  it('code-only: any change, `/approve` on the go-signal → the job, then the `code` stop, NO question, no compare', async () => {
     const issue = seedIssue(t, 6, { labels: ['workflow: code-only'] });
     await deliver(t, laneAdded(6, 'code-only'));
     seed('src/index.ts', 'export const a = 2;\n');
 
-    await deliver(t, commentNow(6, 601, '/approve'));
+    await deliverAndCode(t, commentNow(6, 601, '/approve'));
 
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
     expect(questions(issue)).toEqual([]);
     expect(compares()).toBe(0);
   });
@@ -621,7 +622,7 @@ describe('/approve asks first (spec 14)', () => {
       expect(questions(issue)).toHaveLength(1);
     });
 
-    it('the Plan waits: a question, `/refresh` → "both still up to date", the Plan’s `asked_commit` empty → `/approve` → the `workspace` stop, NO question', async () => {
+    it('the Plan waits: a question, `/refresh` → "both still up to date", the Plan’s `asked_commit` empty → `/approve` → the job, then the `code` stop, NO question', async () => {
       const issue = await planWaiting(33, ['src/index.ts'], ['src/index.ts']);
       seed('src/index.ts', 'export const a = 2;\n');
       const b1 = await now();
@@ -637,9 +638,9 @@ describe('/approve asks first (spec 14)', () => {
         checkedCommit: b1,
       });
 
-      await deliver(t, commentNow(33, 3304, '/approve'));
+      await deliverAndCode(t, commentNow(33, 3304, '/approve'));
 
-      expect(await run()).toMatchObject({ stopStep: 'workspace' });
+      expect(await run()).toMatchObject({ stopStep: 'code' });
       expect(questions(issue)).toHaveLength(1);
       expect(replies(issue, 3304)).toEqual([]);
     });

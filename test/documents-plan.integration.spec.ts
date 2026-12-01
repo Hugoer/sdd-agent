@@ -36,6 +36,7 @@ import {
 } from './grill-helpers.js';
 import {
   deliver,
+  deliverAndCode,
   drainDueNow,
   seedIssue,
   seedWorkflow,
@@ -322,7 +323,7 @@ describe('The last approval before code: the question and the `workspace` stop (
     await t.app.close();
   });
 
-  it('Plan v1, a file it read changed → ONE question with the compare link, no stop; `/approve` again → the `workspace` stop, NO other reply, NO `approve-warning` row', async () => {
+  it('Plan v1, a file it read changed → ONE question with the compare link, no stop; `/approve` again → the job, then the `code` stop, NO other reply, NO `approve-warning` row', async () => {
     const issue = await planWaiting(71, [], ['src/w-plan.ts']);
     const [plan] = await rows('plan');
     t.repo.seedFile('main', 'src/w-plan.ts', 'export const p = 2;\n');
@@ -347,11 +348,11 @@ describe('The last approval before code: the question and the `workspace` stop (
     expect(await run()).toMatchObject({ stopStep: null });
     expect((await rows('plan'))[0]).toMatchObject({ approvedAt: null });
 
-    const event = await deliver(t, commentNow(71, 7103, '/approve'));
+    const event = await deliverAndCode(t, commentNow(71, 7103, '/approve'));
 
     expect(event).toMatchObject({ status: 'FAILED' });
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
+      stopStep: 'code',
       stopCause: 'step-not-built',
     });
     expect((await rows('plan'))[0]).toMatchObject({
@@ -393,17 +394,17 @@ describe('The last approval before code: the question and the `workspace` stop (
     const issue = await planWaiting(73, ['src/w-spec.ts'], ['src/w-plan.ts']);
     t.repo.seedFile('main', 'src/w-other.ts', 'export const o = 2;\n');
 
-    await deliver(t, commentNow(73, 7302, '/approve'));
+    await deliverAndCode(t, commentNow(73, 7302, '/approve'));
 
     expect(questions(issue)).toEqual([]);
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
     expect((await rows('plan'))[0]).toMatchObject({
       staleFiles: [],
       changedPaths: ['src/w-other.ts'],
     });
   });
 
-  it('spec-code: a file the Spec read changed → ONE question, NO Plan; `/approve` again → the `workspace` stop, NO other reply, NO Plan, ever', async () => {
+  it('spec-code: a file the Spec read changed → ONE question, NO Plan; `/approve` again → the job, then the `code` stop, NO other reply, NO Plan, ever', async () => {
     const issue = await specWritten(t, 74, {
       lane: 'spec-code',
       reads: ['src/w-spec.ts'],
@@ -418,15 +419,15 @@ describe('The last approval before code: the question and the `workspace` stop (
     );
     expect(await rows('plan')).toEqual([]);
 
-    await deliver(t, commentNow(74, 7402, '/approve'));
+    await deliverAndCode(t, commentNow(74, 7402, '/approve'));
 
     expect(questions(issue)).toHaveLength(1);
     expect(await actionRows(t)).toHaveLength(1);
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
     expect(await rows('plan')).toEqual([]);
   });
 
-  it('a crash between the question’s transaction and its post (UAW9) → ONE question on the retry, no compare; `/retry` of the `workspace` stop after another change → NO question, the same stop', async () => {
+  it('a crash between the question’s transaction and its post (UAW9) → ONE question on the retry, no compare; `/retry` of the `code` stop after another change → the job again, NO question, the same stop', async () => {
     const issue = await planWaiting(75, [], ['src/w-plan.ts']);
     t.repo.seedFile('main', 'src/w-plan.ts', 'export const p = 2;\n');
     const post = t.issues.postComment.bind(t.issues);
@@ -455,18 +456,19 @@ describe('The last approval before code: the question and the `workspace` stop (
       }),
     ).toMatchObject({ status: 'IGNORED', ignoreReason: 'approve-asked' });
 
-    await deliver(t, commentNow(75, 7503, '/approve'));
-    expect(await run()).toMatchObject({ stopStep: 'workspace', stops: 1 });
+    await deliverAndCode(t, commentNow(75, 7503, '/approve'));
+    expect(await run()).toMatchObject({ stopStep: 'code', stops: 1 });
     const approvedAt = (await rows('plan'))[0].approvedAt;
     t.repo.seedFile('main', 'src/w-plan.ts', 'export const p = 3;\n');
 
-    await deliver(t, commentNow(75, 7504, '/retry'));
+    // Spec 8: the `/retry` re-runs the `/approve` (row 37), handed off again; its job ends at the same stop.
+    await deliverAndCode(t, commentNow(75, 7504, '/retry'));
 
     expect(questions(issue)).toHaveLength(1);
     expect((await rows('plan'))[0].approvedAt).toEqual(approvedAt);
     expect(await actionRows(t)).toHaveLength(1);
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
+      stopStep: 'code',
       stops: 2,
       retries: 1,
     });
@@ -498,7 +500,7 @@ describe('The go-signal (spec 7, code-only, SPW6)', () => {
     await t.app.close();
   });
 
-  it('a code-only run → ONE "Ready to code" comment, `ready-for-dev`; `/approve` → the title and description as they read then, the stop at `workspace`', async () => {
+  it('a code-only run → ONE "Ready to code" comment, `ready-for-dev`; `/approve` → the title and description as they read then, the job, then the stop at `code`', async () => {
     const issue = seedIssue(t, 81, {
       labels: ['workflow: code-only'],
       description: 'First text.',
@@ -529,7 +531,7 @@ describe('The go-signal (spec 7, code-only, SPW6)', () => {
       labels: t.issues.labelsOf(issue),
       description: 'The edited text.',
     });
-    await deliver(t, commentNow(81, 8101, '/approve'));
+    await deliverAndCode(t, commentNow(81, 8101, '/approve'));
 
     expect((await documentRows(t))[0]).toMatchObject({
       approvedBy: HUMAN,
@@ -540,7 +542,7 @@ describe('The go-signal (spec 7, code-only, SPW6)', () => {
     expect((await documentRows(t))[0].approvedText).toMatch(
       /\n\nThe edited text\.$/,
     );
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
     expect(goSignals(issue)).toHaveLength(1);
   });
 
@@ -549,9 +551,9 @@ describe('The go-signal (spec 7, code-only, SPW6)', () => {
     await deliver(t, laneAdded(82, 'code-only'));
     t.issues.deleteComment(goSignals(issue)[0].id);
 
-    await deliver(t, commentNow(82, 8201, '/approve'));
+    await deliverAndCode(t, commentNow(82, 8201, '/approve'));
 
     expect((await documentRows(t))[0].approvedAt).not.toBeNull();
-    expect(await run()).toMatchObject({ stopStep: 'workspace' });
+    expect(await run()).toMatchObject({ stopStep: 'code' });
   });
 });

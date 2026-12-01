@@ -14,6 +14,13 @@ const GIT_ISOLATION = {
   GIT_TERMINAL_PROMPT: '0',
 } as const;
 
+/**
+ * 2026-11-30 (WGW8): the bot's git always speaks English, whatever the developer's language: its refusal texts
+ * (`couldn't find remote ref`, `[rejected]`, WGW26) are matched in English, and a translated git (Homebrew's, Linux's)
+ * would turn a refusal into a retried "network" failure. The setup command keeps the developer's language.
+ */
+const GIT_ENGLISH = { LC_ALL: 'C' } as const;
+
 type Source = Readonly<Record<string, string | undefined>>;
 
 function kept(
@@ -42,7 +49,7 @@ export function commandEnv(
 export function gitEnv(
   source: Source = process.env, // not configuration: the child's environment (WGW8)
 ): Record<string, string> {
-  return { ...kept(source, KEPT), ...FIXED, ...GIT_ISOLATION };
+  return { ...kept(source, KEPT), ...FIXED, ...GIT_ISOLATION, ...GIT_ENGLISH };
 }
 
 /** WGW6: the token as GitHub's `x-access-token` header, in the one command's environment, never an argument. */

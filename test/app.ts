@@ -1,8 +1,10 @@
+import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { createHmac } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { appOptions, configureApp } from '../src/app.setup.js';
+import { validateEnv, type Env } from '../src/config/env.schema.js';
 import type { CodingJobHooks } from '../src/events/coding-job-hooks.js';
 import type {
   EventProcessor,
@@ -22,12 +24,11 @@ import { GrillHandler } from '../src/grill/grill.handler.js';
 import { IntakeService } from '../src/intake/intake.service.js';
 import { CHAT_MODEL_FACTORY } from '../src/llm/chat-model.factory.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import {
-  StepHandlerRegistry,
-  type StepHandler,
-} from '../src/workflow/step-handler.registry.js';
+import type { StepHandler } from '../src/workflow/step-handler.registry.js';
 import { WorkflowEventProcessor } from '../src/workflow/workflow-event.processor.js';
 import { StepNotBuiltError } from '../src/workflow/workflow-errors.js';
+import { WorkspaceJobHooks } from '../src/workspace/workspace-job.hooks.js';
+import { WorkspaceHandler } from '../src/workspace/workspace.handler.js';
 import { resetDatabase } from './db.js';
 import { InMemoryIssueProvider } from './fakes/in-memory-issue-provider.js';
 import { InMemoryRepoProvider } from './fakes/in-memory-repo-provider.js';
@@ -207,15 +208,17 @@ export interface StartOptions {
    */
   documents?: 'real' | Partial<Record<DocumentHandler, StepHandler>>;
   /**
-   * Spec 8 (plan T11): a scripted `workspace` handler. No module provides one until T13, so it is registered with the
-   * registry directly; without it the router stops at `workspace` (`step-not-built`) as before.
+   * Spec 8 (plan T11, T13, T15): the `workspace` handler WorkspaceModule registers. Default `'real'` (since T15: a last
+   * approval is handed off, and `deliverAndCode()` runs its coding pass); or a scripted handler.
    */
-  workspace?: StepHandler;
+  workspace?: StepHandler | 'real';
   /**
-   * Spec 8 (plan T12): the coding worker's hooks. No module provides them until T13, so they are registered with the
-   * worker directly; without them there is no coding loop (`drainCodingOnce()` does nothing).
+   * Spec 8 (plan T12, T13): the coding worker's hooks WorkspaceModule registers, in place of `WorkspaceJobHooks`
+   * (default: the real ones; the manual worker runs a coding pass only when a test calls `drainCodingOnce()`).
    */
   codingHooks?: CodingJobHooks;
+  /** Spec 8 (plan T13): settings of this app only, over the test environment (validated as the app does). */
+  env?: Partial<Record<keyof Env, string>>;
 }
 
 /** Spec 7: the handlers DocumentsModule registers. */
@@ -284,6 +287,25 @@ export async function startApp(options: StartOptions = {}): Promise<TestApp> {
         .useValue(asProvider(scripted ?? notBuilt(name)));
     }
   }
+  if (options.workspace && options.workspace !== 'real') {
+    builder = builder
+      .overrideProvider(WorkspaceHandler)
+      .useValue(asProvider(options.workspace));
+  }
+  if (options.codingHooks) {
+    builder = builder
+      .overrideProvider(WorkspaceJobHooks)
+      .useValue(options.codingHooks);
+  }
+  if (options.env) {
+    builder = builder
+      .overrideProvider(ConfigService)
+      .useValue(
+        new ConfigService<Env, true>(
+          validateEnv({ ...process.env, ...options.env }),
+        ),
+      );
+  }
   if (options.processor) {
     const chosen = options.processor;
     // The app's processor is replaced by one that registers the chosen one through the same seam.
@@ -304,12 +326,6 @@ export async function startApp(options: StartOptions = {}): Promise<TestApp> {
       logger: false,
     }),
   );
-  if (options.workspace)
-    app
-      .get(StepHandlerRegistry)
-      .register('workspace', asProvider(options.workspace));
-  if (options.codingHooks)
-    app.get(EventsWorker).registerCodingHooks(options.codingHooks);
   const prisma = app.get(PrismaService);
   if (!options.keepData) await resetDatabase(prisma);
   try {

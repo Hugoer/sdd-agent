@@ -57,6 +57,24 @@ describe('gitEnv (the bot’s own git, WGW5, WGW8)', () => {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
+      LC_ALL: 'C',
+    });
+  });
+
+  it('speaks English whatever the developer’s language (2026-11-30: the refusal texts are English); the setup command keeps it', () => {
+    const spanish = {
+      PATH: '/bin',
+      LANG: 'es_ES.UTF-8',
+      LC_ALL: 'es_ES.UTF-8',
+    };
+
+    expect(gitEnv(spanish)).toMatchObject({
+      LANG: 'es_ES.UTF-8',
+      LC_ALL: 'C',
+    });
+    expect(commandEnv(spanish)).toMatchObject({
+      LANG: 'es_ES.UTF-8',
+      LC_ALL: 'es_ES.UTF-8',
     });
   });
 

@@ -43,6 +43,7 @@ import {
 } from './grill-helpers.js';
 import {
   deliver,
+  deliverAndCode,
   drainDueNow,
   seedIssue,
   seedWorkflow,
@@ -108,7 +109,10 @@ describe('bot feedback: the statuses (spec 13)', () => {
     return issue;
   }
 
-  /** Every approval in, the `workspace` stop cleared by SQL: `ready-for-dev` with no stop (BFW6's state). */
+  /**
+   * Every approval in, `ready-for-dev` with no stop (BFW6's state). Since spec 8 the last `/approve` waits in the coding
+   * queue (no coding drain here); a stop, if any, is cleared by SQL.
+   */
   async function readyWithoutStop() {
     await t.prisma.run.update({
       where: { id: (await task()).currentRunId! },
@@ -130,45 +134,59 @@ describe('bot feedback: the statuses (spec 13)', () => {
     expect(statusLabels()).not.toContain('ready-for-dev');
   });
 
-  it("full-sdd: the Plan's /approve → ready-for-dev, then the workspace stop (before it ready-for-dev); /retry → the /approve again as done → the same stop, NO reply", async () => {
+  it("full-sdd: the Plan's /approve → ready-for-dev, the job (executing), then the `code` stop; /retry → executing, row 37's ready-for-dev, the job again → the same stop, NO reply", async () => {
     const issue = await planWritten(42);
     t.issues.calls.length = 0;
 
-    const approve = await deliver(t, approveBy(42, 4202));
+    const approve = await deliverAndCode(t, approveBy(42, 4202));
 
-    // The `workspace` step isn't built (spec 8): `step-not-built`, a failure, so the event ends FAILED.
+    // Spec 8: the hand-off, the job, then `code`, not built until spec 9: `step-not-built`, a failure → FAILED.
     expect(approve).toMatchObject({ status: 'FAILED' });
-    expect(statusLabels()).toEqual(['ready-for-dev', 'needs-human']);
+    expect(statusLabels()).toEqual([
+      'ready-for-dev',
+      'executing',
+      'needs-human',
+    ]);
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
-      statusBeforeStop: 'ready-for-dev',
+      stopStep: 'code',
+      statusBeforeStop: 'executing',
     });
     const { id: runId } = await run();
     expect(withMarker(t, issue, needsHumanMarker(runId, 1))).toHaveLength(1);
     t.issues.calls.length = 0;
 
-    await deliver(t, commentNow(42, 4203, '/retry'));
+    await deliverAndCode(t, commentNow(42, 4203, '/retry'));
 
-    expect(statusLabels()).toEqual(['ready-for-dev', 'needs-human']);
+    // `/retry` restores `executing`; row 37 sets `ready-for-dev` for the re-run /approve; its job; the same stop.
+    expect(statusLabels()).toEqual([
+      'executing',
+      'ready-for-dev',
+      'executing',
+      'needs-human',
+    ]);
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
-      statusBeforeStop: 'ready-for-dev',
+      stopStep: 'code',
+      statusBeforeStop: 'executing',
       stops: 2,
     });
     expect(replies(issue, 4202)).toEqual([]);
     expect(await actionRows(t)).toEqual([]);
   });
 
-  it('spec-code: /approve → ready-for-dev, then the workspace stop; NO Plan (row 18)', async () => {
+  it('spec-code: /approve → ready-for-dev, the job (executing), then the `code` stop; NO Plan (row 18)', async () => {
     await specWritten(t, 43, { lane: 'spec-code' });
     t.issues.calls.length = 0;
 
-    await deliver(t, approveBy(43, 4301));
+    await deliverAndCode(t, approveBy(43, 4301));
 
-    expect(statusLabels()).toEqual(['ready-for-dev', 'needs-human']);
+    expect(statusLabels()).toEqual([
+      'ready-for-dev',
+      'executing',
+      'needs-human',
+    ]);
     expect(await run()).toMatchObject({
-      stopStep: 'workspace',
-      statusBeforeStop: 'ready-for-dev',
+      stopStep: 'code',
+      statusBeforeStop: 'executing',
     });
     expect((await documentRows(t)).map(({ kind }) => kind)).toEqual(['spec']);
   });
@@ -626,7 +644,7 @@ describe('bot feedback: the handlers call working() (spec 13 T11, real handlers,
     expect(sign()).toEqual(['label on', 'label off']);
   });
 
-  it('/approve → the Plan: 🚀 + the label; the last /approve (the workspace stop) and a plain comment → NO sign', async () => {
+  it('/approve → the Plan: 🚀 + the label; the last /approve: NO sign at its hand-off, 🚀 + the label in its coding pass; a plain comment → NO sign', async () => {
     await specWritten(t, 67);
     t.issues.calls.length = 0;
     t.models.reply({ answer: PLAN_TEXT });
@@ -640,10 +658,23 @@ describe('bot feedback: the handlers call working() (spec 13 T11, real handlers,
     const comment = await deliver(t, commentNow(67, 6702, 'Looks good to me.'));
     const last = await deliver(t, approveBy(67, 6703));
 
-    expect(last).toMatchObject({ status: 'FAILED' }); // the workspace step isn't built
+    // Spec 8 (WG8): the hand-off shows no sign; the coding pass shows it and takes it down at its end.
+    expect(last).toMatchObject({ status: 'WAITING_WORKSPACE' });
     expect(sign()).toEqual([]);
     expect(await times(comment.id)).toEqual(noTimes);
     expect(await times(last.id)).toEqual(noTimes);
+
+    await t.worker.drainCodingOnce();
+    await t.worker.drainOnce();
+
+    expect(sign()).toEqual(['🚀 6703', 'label on', 'label off']);
+    expect(await times(last.id)).toEqual(bothTimes);
+    expect(
+      await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: last.id } }),
+    ).toMatchObject({ status: 'FAILED' }); // the `code` step isn't built (spec 9)
+    expect(await t.prisma.run.findFirstOrThrow()).toMatchObject({
+      stopStep: 'code',
+    });
   });
 
   it('/refresh with main moved → 🚀 + the label; with main unmoved → NO sign', async () => {

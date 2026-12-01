@@ -233,24 +233,29 @@ describe('Replies: the hint, the late comment, `/approve` where nothing waits (s
     },
   );
 
-  it('spec-code, two `/approve` a second apart → the `workspace` stop, then ONE "Run 1 is stopped" reply', async () => {
+  it('spec-code, two `/approve` a second apart → the first handed off, ONE "already approved" reply naming the Spec; then the job and the `code` stop', async () => {
     const issue = await specWritten(t, 96, { lane: 'spec-code' });
     await store(t, commentNow(96, 9601, '/approve'));
     await store(t, commentNow(96, 9602, '/approve'));
 
     await t.worker.drainOnce();
 
-    expect(await t.prisma.run.findFirstOrThrow()).toMatchObject({
-      stopStep: 'workspace',
-    });
+    // Spec 8: the first `/approve` waits in the coding queue (no stop yet), so the second finds the Spec approved.
     expect(refused(issue, 9602)).toEqual([
       expect.objectContaining({
         body:
-          `${approveRefusedMarker('9602')}\n${yours('`/approve`', 96, 9602)} has nothing to approve now: run 1 ` +
-          'is stopped. See the stop comment for how to continue.',
+          `${approveRefusedMarker('9602')}\n${yours('`/approve`', 96, 9602)} changes nothing: Spec v1 is already ` +
+          `approved (by \`${HUMAN}\`).`,
       }),
     ]);
-    expect(await actionRows(t)).toMatchObject([{ result: 'stopped' }]);
+    expect(await actionRows(t)).toMatchObject([{ result: 'already-approved' }]);
+
+    await t.worker.drainCodingOnce();
+
+    expect(await t.prisma.run.findFirstOrThrow()).toMatchObject({
+      stopStep: 'code',
+    });
+    expect(refused(issue, 9602)).toHaveLength(1);
   });
 
   it('full-sdd, two `/approve` a second apart on the Spec → ONE Plan, then ONE "written before Plan v1" reply', async () => {

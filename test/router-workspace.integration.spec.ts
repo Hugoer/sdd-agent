@@ -13,7 +13,7 @@ import {
 } from './router-helpers.js';
 
 // Spec 8, plan T11: the hand-off's plumbing (WGW1, row 21, row 37, plan WP8, WP9), with a scripted `workspace`
-// handler: no module provides one until T13, and no coding worker runs until T12.
+// handler and no coding drain (the real handler and the job: test/workspace-job.integration.spec.ts).
 describe('the hand-off to the coding worker (spec 8, T11)', () => {
   let t: TestApp;
   const workspace = new ScriptedStepHandler();

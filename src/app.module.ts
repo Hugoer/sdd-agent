@@ -8,7 +8,7 @@ import { LlmModule } from './llm/llm.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { WebhookModule } from './webhook/webhook.module.js';
 import { WorkflowModule } from './workflow/workflow.module.js';
-import { WorkspaceGitModule } from './workspace/workspace-git.module.js';
+import { WorkspaceModule } from './workspace/workspace.module.js';
 
 @Module({
   imports: [
@@ -21,8 +21,8 @@ import { WorkspaceGitModule } from './workspace/workspace-git.module.js';
     GrillModule,
     // Spec 7: after GrillModule (plan P3: the answers block before the documents line).
     DocumentsModule,
-    // Spec 8 (plan T7): the bot's git; its startup checks run at every start.
-    WorkspaceGitModule,
+    // Spec 8: the coding job (plan T13) and, through it, the bot's git, whose startup checks run at every start (T7).
+    WorkspaceModule,
   ],
 })
 export class AppModule {}

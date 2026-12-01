@@ -646,7 +646,10 @@ usage unchanged), `test/coding-worker.integration.spec.ts` (new). **Scope:** M.
 
 ### Phase 4: One coding job on the sandbox
 
-- [ ] **Task 13: The workspace job: the lease, the rows, the handler, the hooks**
+- [x] **Task 13: The workspace job: the lease, the rows, the handler, the hooks** (done 2026-11-30: first `LC_ALL=C`
+  in `gitEnv()`, Hugo's choice at Checkpoint 3, noted in WGW8; `CodingPass` holds the pass's row and the handler's
+  record; a result other than `ready` throws until T14; `startApp({ env })` gives one app its own settings; the
+  handler, the store and the hooks are tested through the suite, `jobEnding()` by unit tests)
 
 **Description:** `src/workspace/workspace-lease.service.ts` (WGW3, WP15: claim, renew every third of
 `WORKSPACE_LEASE_SECONDS`, release; "held by a live job"; 2026-11-29: built in T8 for the smoke, here only used by the
@@ -662,25 +665,28 @@ on the row, the pass record (WP13) → `WS_CLAIMED`. `src/workspace/workspace-jo
 `DocumentsModule`.
 
 **Acceptance criteria:**
-- [ ] Integration (`test/workspace-job.integration.spec.ts`, `workspace: 'real'`, the fixture): a `code-only`
+- [x] Integration (`test/workspace-job.integration.spec.ts`, `workspace: 'real'`, the fixture): a `code-only`
   `/approve` → the normal drain: `WAITING_WORKSPACE`, one open row (`created_at`, no `queued_at`), NO 🚀 → the coding
   drain: 🚀 on the `/approve` and `bot: working`, the folder at the fetched commit, `executing`, then spec 5's `code`
   stop (`step-not-built`), the label off, the folder removed, the row `ready`, `removed`, `base_commit` = the bare
   remote's `main`, `ended_at` set; the developer's clone untouched (T5's comparison).
-- [ ] `/retry` → 🚀 on the `/retry`, a new row, the same stop as a new comment, NO "has nothing to approve" reply, the
+- [x] `/retry` → 🚀 on the `/retry`, a new row, the same stop as a new comment, NO "has nothing to approve" reply, the
   run not left in `executing` (A2's test); the same `/retry` delivered while the coding drain is still inside
   `finish` (a spy holds it) → a new row, the old one ended by its own pass, NO queued comment on the same issue
   (review); the `executing` label failing once → back in the queue, row 37 at the next turn, the same stop, one row
   (row 37's test).
-- [ ] Two workers: a Grill answer on another issue is processed while a job's setup command (`sleep 2`) runs.
-- [ ] `jobEnding()` unit-tested for every outcome of WP13.
+- [x] Two workers: a Grill answer on another issue is processed while a job's setup command (`sleep 2`) runs.
+- [x] `jobEnding()` unit-tested for every outcome of WP13.
 
 **Verification:** the new suite; the four commands. **Dependencies:** T8, T12. **Files:**
 `src/workspace/workspace-lease.service.ts`, `workspace-jobs.store.ts`, `workspace.handler.ts`, `workspace-job.hooks.ts`,
 `workspace.module.ts` (+ specs), `src/app.module.ts`, `test/workspace-job.integration.spec.ts` (new). **Scope:** M/L
 (five new files, each small).
 
-- [ ] **Task 14: The preparation's stops and the job's end**
+- [x] **Task 14: The preparation's stops and the job's end** (done 2026-11-30: the `workspace-setup-changed` bullet also
+  says to remove the kept folder, or its `/retry` would find the folder dirty; a fresh checkout that shows changes
+  with no setup command (a repo's `.gitattributes`) gets its own wording; the crash during the setup command is
+  simulated by the rows, the lease and the folder a crashed pass leaves, then the startup reset)
 
 **Description:** `src/workspace/workspace-comments.ts`: the `WS_DIRTY` body (WG3: the folder by name, Changed/New, at
 most 20 then "and N more", WP5) and the `WS_SETUP_FAILED` bodies (WGW9: the command, the exit code or the time-out
@@ -692,10 +698,10 @@ the app log gets the same tail (blanked and scanned, full paths), never the raw 
 and the fetch (WP6). The crash and shutdown paths end to end.
 
 **Acceptance criteria:**
-- [ ] Unit: each body (20 files + "and N more"; the fence with a ```` ``` ```` inside the output; `~` and
+- [x] Unit: each body (20 files + "and N more"; the fence with a ```` ``` ```` inside the output; `~` and
   `<WORKSPACE_WORKTREES_PATH>`; an env value; "(no output)"; "didn't finish within 15 minutes"); the last line of each
   body is the `/retry` bullet and spec 5 adds the restart bullet (one stop comment, no line twice).
-- [ ] Integration: a file left in the run's folder (a simulated crash) → the `WS_DIRTY` stop, folder kept, row
+- [x] Integration: a file left in the run's folder (a simulated crash) → the `WS_DIRTY` stop, folder kept, row
   `dirty`/`kept`; `/retry` without cleaning → the same stop as a new comment; cleaned, `/retry` → created again from a
   fresh fetch, the `code` stop; a folder that isn't a worktree → `workspace-folder` at once (one attempt); an unknown
   base branch (`TARGET_BASE_BRANCH` of a test app) → `workspace-fetch` at once; an unreachable remote → retried, then
@@ -713,21 +719,23 @@ and the fetch (WP6). The crash and shutdown paths end to end.
 `src/workspace/workspace-comments.ts` (+ spec), `workspace.handler.ts`, `workspace.service.ts`,
 `test/workspace-stops.integration.spec.ts` (new). **Scope:** M.
 
-- [ ] **Task 15: The earlier suites move to the `code` stop**
+- [x] **Task 15: The earlier suites move to the `code` stop** (done 2026-11-30: 14 tests in the four named suites, no
+  other suite changed; `readyWithoutStop` needed no code change: the tests that use it pass, their last `/approve`
+  now waiting in the coding queue, so only its comment changed)
 
 **Description:** `startApp`'s `workspace` default becomes `'real'`; `deliverAndCode()` in `test/router-helpers.ts`;
 the rows of "The `workspace` stop moves to `code`" above, each with its new expectation.
 
 **Acceptance criteria:**
-- [ ] Every row listed there passes with its new expectation; no other suite changes.
-- [ ] `grep -rn "stopStep: 'workspace'" test/` finds only T14's workspace stops.
+- [x] Every row listed there passes with its new expectation; no other suite changes.
+- [x] `grep -rn "stopStep: 'workspace'" test/` finds only T14's workspace stops.
 
 **Verification:** the four commands. **Dependencies:** T14. **Files:** `test/app.ts`, `test/router-helpers.ts`, the
 four suites. **Scope:** M (mechanical).
 
 ### Checkpoint 4: after T13–T15
 
-- [ ] The four commands green.
+- [x] The four commands green. (2026-11-30: 2046 unit, 574 integration.)
 - [ ] **Sandbox (your OK for `gh` on the sandbox: issues, labels, comments, close/reopen; for writing a test env file
   in `~/.config/sdd-agent/`; and, in step 12, for `git worktree remove --force` of a folder the bot kept).** You stop
   `npm run dev` (the tunnel stays); I run my instance on 3000 with the dev database (`NO_COLOR=1`, a fresh log per

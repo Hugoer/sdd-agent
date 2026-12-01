@@ -45,6 +45,21 @@ export async function deliver(
   return t.prisma.webhookEvent.findUniqueOrThrow({ where: { id } });
 }
 
+/**
+ * Spec 8 (plan T15): a delivery through its coding pass: stored, the normal drain (a last approval is handed off), the
+ * coding drain (the job), the normal drain again (what the job left for it). Returns its row.
+ */
+export async function deliverAndCode(
+  t: TestApp,
+  delivery: Delivery,
+): Promise<WebhookEvent> {
+  const { id } = await store(t, delivery);
+  await t.worker.drainOnce();
+  await t.worker.drainCodingOnce();
+  await t.worker.drainOnce();
+  return t.prisma.webhookEvent.findUniqueOrThrow({ where: { id } });
+}
+
 /** Makes every waiting PENDING row due now (a worker retry or a WAIT without the real delay), then drains. */
 export async function drainDueNow(t: TestApp): Promise<void> {
   await t.prisma.webhookEvent.updateMany({

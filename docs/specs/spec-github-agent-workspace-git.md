@@ -324,7 +324,11 @@ right after its worktree was prepared (and then removed).
   `LANG`, `LC_ALL` when set, `TMPDIR`, `SSH_AUTH_SOCK` when set (2026-11-28, WG13: the developer's SSH agent, as in
   their terminal), `CI=true`, `NO_COLOR=1`, `TERM=dumb`, and nothing else from the bot's process, whose environment
   holds the bot's `.env` (the Google key, the database, the App key's path). The bot's own git commands get the same
-  without `SSH_AUTH_SOCK`, plus WGW5's and WGW6's variables.
+  without `SSH_AUTH_SOCK`, plus WGW5's and WGW6's variables. 2026-11-30, build (Hugo's choice at Checkpoint 3): and
+  `LC_ALL=C`, over the developer's `LANG` and `LC_ALL`, so git's messages stay English: WGW26's refusal texts
+  (`couldn't find remote ref`, `[rejected]`, `could not read Username`) are matched in English, and a git that
+  translates (Homebrew's, a Linux one) would turn a refusal into a retried "network" failure with a vaguer stop. The
+  setup command keeps the developer's language: people read its output, the bot matches nothing in it.
 - **WGW9 The setup command.**
   - `WORKSPACE_SETUP_COMMAND` is split on spaces into a program and its arguments, run with ~~`execFile`~~ `spawn`
     (no shell), in the run's worktree, with WGW8's environment, for at most 15 minutes (a constant). Empty = nothing
