@@ -142,8 +142,9 @@ export class RunService {
   }
 
   /**
-   * Row 30 (plan P8): the status before the stop, the stop cleared (its `stop_*` fields kept), `retries + 1`, and
-   * the stop's event re-queued, all in one transaction. Returns the restored status.
+   * Row 30 (plan P8): the status before the stop, the stop cleared (its `stop_*` fields kept), `retries + 1`, the
+   * issue's parked approvals released (spec 8, WG12) and the stop's event re-queued, all in one transaction. Returns
+   * the restored status.
    */
   acceptRetry(lease: HeldLease, run: Run): Promise<TaskStatus> {
     return this.write(lease, async (tx) => {
@@ -154,10 +155,12 @@ export class RunService {
         UPDATE runs SET stopped_at = NULL, retries = retries + 1
         WHERE id = ${run.id}::uuid AND ended_at IS NULL AND stopped_at IS NOT NULL`;
       if (updated !== 1) throw new Error(`run ${run.id} is not stopped`);
-      await tx.task.update({
+      const task = await tx.task.update({
         where: { id: lease.taskId },
         data: { status: statusBeforeStop },
       });
+      // Spec 8 (WG12): an approval parked while the run was stopped continues with it.
+      await this.events.releaseParked(task.externalRef, tx);
       await this.events.requeue(stopEventId, tx);
       return statusBeforeStop as TaskStatus;
     });
@@ -241,10 +244,12 @@ export class RunService {
       UPDATE runs SET ended_at = now(), end_reason = ${reason}, end_event_id = ${endEventId}::uuid
       WHERE id = ${run.id}::uuid AND ended_at IS NULL`;
     if (updated !== 1) throw new Error(`run ${run.id} has already ended`);
-    await tx.task.update({
+    const task = await tx.task.update({
       where: { id: lease.taskId },
       data: { currentRunId: null, status: 'draft', laneConflictLanes: [] },
     });
+    // Spec 8 (WGW12): an approval waiting for the workspace ends with its run.
+    await this.events.dropWaiting(task.externalRef, tx);
   }
 
   private write<T>(

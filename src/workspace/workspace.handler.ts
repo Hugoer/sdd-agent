@@ -2,14 +2,21 @@
 // (no `workspaceTurn`) it hands the approval off to the coding queue; in the coding worker's pass, which holds the
 // workspace lease, it shows the working sign and prepares the run's worktree; T14: the preparation's two stops
 // (`WS_DIRTY`, `WS_SETUP_FAILED`) and the setup command's result on the job row.
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema.js';
+import {
+  ISSUE_PROVIDER,
+  type IssueProvider,
+} from '../contracts/issue-provider.js';
+import type { WorkspaceJob } from '../generated/prisma/client.js';
 import { SecretScanner } from '../secret-scan/secret-scanner.js';
 import type { StepOutcome } from '../workflow/decide.js';
 import type {
+  CancelContext,
   StepContext,
   StepHandler,
 } from '../workflow/step-handler.registry.js';
@@ -17,6 +24,8 @@ import { issueTag } from '../workflow/task.service.js';
 import { folderName } from './branch-name.js';
 import {
   dirtyBody,
+  queuedComment,
+  queuedMarker,
   setupChangedBody,
   setupFailedBody,
   type LocalPaths,
@@ -28,6 +37,10 @@ import {
   WorkspaceService,
   type PrepareResult,
 } from './workspace.service.js';
+
+/** WGW12: the run-ended comment's line when the run's end dropped its waiting approval. */
+export const WAITING_DROPPED_LINE =
+  'Its approval was waiting for the workspace and no longer counts.';
 
 /** `owner/repo#42` → 42. */
 function issueNumberOf(externalRef: string): number {
@@ -47,16 +60,21 @@ function forms(path: string): string[] {
 export class WorkspaceHandler implements StepHandler {
   private readonly logger = new Logger(WorkspaceHandler.name);
   private readonly paths: LocalPaths;
+  private readonly worktreesPath: string;
 
   constructor(
     private readonly jobs: WorkspaceJobsStore,
     private readonly workspace: WorkspaceService,
     private readonly pass: CodingPass,
     private readonly scanner: SecretScanner,
+    @Inject(ISSUE_PROVIDER) private readonly issues: IssueProvider,
     config: ConfigService<Env, true>,
   ) {
+    this.worktreesPath = config.get('WORKSPACE_WORKTREES_PATH', {
+      infer: true,
+    });
     this.paths = {
-      worktrees: forms(config.get('WORKSPACE_WORKTREES_PATH', { infer: true })),
+      worktrees: forms(this.worktreesPath),
       home: forms(homedir()),
     };
   }
@@ -70,14 +88,90 @@ export class WorkspaceHandler implements StepHandler {
   }
 
   /**
+   * WGW12, WP25: the run ended (cancelled or restarted): its rows whose approval was dropped end `dropped`, the folder
+   * recorded `kept` when a crashed pass left one (no git here: a person's to remove, listed at startup), else `none`;
+   * one line for the run-ended comment when an approval was waiting. Asked again later, it changes nothing and says
+   * the same (plan Q1).
+   */
+  async onCancel(context: CancelContext): Promise<string | null> {
+    const folder = folderName(
+      issueNumberOf(context.task.ref.externalRef),
+      context.run.number,
+    );
+    await this.jobs.drop(
+      context.lease,
+      context.run.id,
+      existsSync(join(this.worktreesPath, folder)) ? 'kept' : 'none',
+    );
+    return (await this.jobs.droppedByEnd(context.run.id))
+      ? WAITING_DROPPED_LINE
+      : null;
+  }
+
+  /**
    * WGW1, WP13: the event's open row when it never took the workspace (a hand-off retried, a crash before the take),
-   * else a new row (a `/retry` while the coding worker still ends this approval's pass). The queued comment: T16.
+   * else a new row (a `/retry` while the coding worker still ends this approval's pass); then its queued comment.
    */
   private async handOff(context: StepContext): Promise<StepOutcome> {
     const open = await this.jobs.openRow(context.lease.eventId);
-    if (!open || open.startedAt !== null)
-      await this.jobs.create(context.lease, this.newJob(context));
+    const job =
+      !open || open.startedAt !== null
+        ? await this.jobs.create(context.lease, this.newJob(context))
+        : open;
+    await this.queuedComment(context, job);
     return { type: 'WS_QUEUED' };
+  }
+
+  /**
+   * WG2, WGW14, WP24, WP28: the first time a queue entry has to wait, one comment naming the job it waits for (D13:
+   * stored, then posted once, its marker searched first); one stored and not posted yet (a crash) is posted now.
+   */
+  private async queuedComment(
+    context: StepContext,
+    job: WorkspaceJob,
+  ): Promise<void> {
+    if (job.queuedPostState === 'POSTED') return;
+    const { lease, input, task } = context;
+    let body = job.queuedBody;
+    if (job.queuedPostState === null) {
+      const { ahead, holder } = await this.jobs.queue(
+        lease.eventId,
+        input.receivedAt,
+      );
+      if (holder === null && ahead === 0) return;
+      const named = holder !== null && holder !== 'unnamed' ? holder : null;
+      body = queuedComment({
+        jobId: job.id,
+        run: context.run.number,
+        approveUrl: 'comment' in input ? input.comment.url : undefined,
+        afterRetry: await this.jobs.hasEnded(lease.eventId),
+        holder: named
+          ? { issue: issueTag(named.externalRef) }
+          : holder === 'unnamed'
+            ? 'unnamed'
+            : null,
+        ahead,
+      });
+      await this.jobs.queued(lease, job.id, {
+        body,
+        waitedForRunId: named?.runId ?? null,
+        waitedFor: named ? `${named.externalRef} run ${named.run}` : null,
+        ahead,
+      });
+      const label = `#${issueNumberOf(task.ref.externalRef)} run ${context.run.number}`;
+      this.logger.log(
+        named
+          ? `${label}: queued behind ${issueTag(named.externalRef)} run ${named.run} (${ahead} ahead)`
+          : holder === 'unnamed'
+            ? `${label}: queued behind another coding job (${ahead} ahead)`
+            : `${label}: queued behind ${ahead} approval${ahead === 1 ? '' : 's'}`,
+      );
+    }
+    if (body === null) return;
+    const comment =
+      (await this.issues.findCommentByMarker(task.ref, queuedMarker(job.id))) ??
+      (await this.issues.postComment(task.ref, body));
+    await this.jobs.queuedPosted(lease, job.id, comment.id);
   }
 
   /** WG8, WGW3: the turn: the sign before the first git command, the row's start, the run's worktree. */

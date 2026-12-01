@@ -252,7 +252,7 @@ describe('TaskService and RunService (PostgreSQL)', () => {
     ).toMatchObject({ status: 'PENDING', attempts: 0, lastError: 'credits' });
   });
 
-  it('a failure inside the /retry transaction rolls back the status, the stop and the re-queue', async () => {
+  it('a failure inside the /retry transaction rolls back the status, the stop, the re-queue and the parked release', async () => {
     const failing = new RunService(
       prisma,
       leases,
@@ -267,6 +267,13 @@ describe('TaskService and RunService (PostgreSQL)', () => {
       message: 'm',
       retryable: true,
       eventId: failed.id,
+    });
+    // Spec 8 (WG12): an approval parked while the run was stopped; /retry releases it before the re-queue.
+    const parkedAt = new Date('2026-11-30T10:00:00Z');
+    const parked = await event({
+      status: 'WAITING_WORKSPACE',
+      externalRef: ref.externalRef,
+      parkedAt,
     });
 
     await expect(failing.acceptRetry(lease, stopped)).rejects.toThrow(
@@ -284,6 +291,72 @@ describe('TaskService and RunService (PostgreSQL)', () => {
         })
       ).status,
     ).toBe('FAILED');
+    expect(
+      await prisma.webhookEvent.findUniqueOrThrow({ where: { id: parked.id } }),
+    ).toMatchObject({ status: 'WAITING_WORKSPACE', parkedAt });
+  });
+
+  it('spec 8: /retry releases the issue’s parked approvals (due now), and a run’s end drops its waiting ones', async () => {
+    const run1 = await runs.create(lease, await start());
+    const failed = await event({ status: 'FAILED', attempts: 1 });
+    const stopped = await runs.stop(lease, run1, {
+      step: 'plan',
+      cause: 'credits-exhausted',
+      message: 'm',
+      retryable: true,
+      eventId: failed.id,
+    });
+    const parked = await event({
+      status: 'WAITING_WORKSPACE',
+      externalRef: ref.externalRef,
+      parkedAt: new Date(),
+      availableAt: new Date(Date.now() + 3_600_000),
+    });
+    const elsewhere = await event({
+      status: 'WAITING_WORKSPACE',
+      externalRef: 'o/r#13',
+      parkedAt: new Date(),
+    });
+
+    await runs.acceptRetry(lease, stopped);
+
+    const released = await prisma.webhookEvent.findUniqueOrThrow({
+      where: { id: parked.id },
+    });
+    expect(released).toMatchObject({
+      status: 'WAITING_WORKSPACE',
+      parkedAt: null,
+    });
+    expect(released.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(
+      await prisma.webhookEvent.findUniqueOrThrow({
+        where: { id: elsewhere.id },
+      }),
+    ).toMatchObject({ parkedAt: expect.any(Date) as Date });
+
+    await runs.cancel(
+      lease,
+      await prisma.run.findUniqueOrThrow({ where: { id: run1.id } }),
+      lease.eventId,
+    );
+
+    const dropped = await prisma.webhookEvent.findUniqueOrThrow({
+      where: { id: parked.id },
+    });
+    const ended = await prisma.run.findUniqueOrThrow({
+      where: { id: run1.id },
+    });
+    expect(dropped).toMatchObject({
+      status: 'IGNORED',
+      ignoreReason: 'run-ended',
+    });
+    // One transaction: the event's processed_at is the run's ended_at.
+    expect(dropped.processedAt).toEqual(ended.endedAt);
+    expect(
+      await prisma.webhookEvent.findUniqueOrThrow({
+        where: { id: elsewhere.id },
+      }),
+    ).toMatchObject({ status: 'WAITING_WORKSPACE' });
   });
 
   it('stoppedAt and startEventReceivedAt come from PostgreSQL, not Node (plan P7)', async () => {

@@ -25,6 +25,23 @@ export interface NewJob {
   folder: string;
 }
 
+/** WP24: who holds the queue for a hand-off. */
+export interface QueueState {
+  /** Approvals waiting before this one, not parked, whatever their `available_at`. */
+  ahead: number;
+  /** The job running or being started (named: its run), one that can't be named, or none. Never this event. */
+  holder:
+    { runId: string; externalRef: string; run: number } | 'unnamed' | null;
+}
+
+export interface QueuedJob {
+  body: string;
+  waitedForRunId: string | null;
+  /** `owner/repo#12 run 1`; null when it can't be named. */
+  waitedFor: string | null;
+  ahead: number;
+}
+
 export interface PreparedJob {
   baseBranch: string;
   baseCommit: string;
@@ -51,6 +68,103 @@ export class WorkspaceJobsStore {
       where: { eventId, endedAt: null },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /**
+   * WP24: whether a hand-off has to wait, and for whom: a live workspace holder other than this event (its event
+   * `PROCESSING`, or not an event at all, like the smoke; the lease not expired), else another `PROCESSING` event with
+   * an open row (a coding pass between its claim and its take), and the approvals ahead.
+   */
+  async queue(eventId: string, receivedAt: Date): Promise<QueueState> {
+    const [lease] = await this.prisma.$queryRaw<
+      {
+        run_id: string | null;
+        run: number | null;
+        external_ref: string | null;
+      }[]
+    >`
+      SELECT r.id AS run_id, r.number AS run, t.external_ref
+      FROM workspace w
+      LEFT JOIN webhook_events e ON e.id = w.holder_event_id
+      LEFT JOIN LATERAL (
+        SELECT run_id FROM workspace_jobs
+        WHERE event_id = w.holder_event_id AND ended_at IS NULL
+        ORDER BY created_at DESC LIMIT 1
+      ) j ON true
+      LEFT JOIN tasks t ON t.id = w.holder_task_id
+      LEFT JOIN runs r ON r.id = COALESCE(j.run_id, t.current_run_id)
+      WHERE w.id = ${WORKSPACE_ID} AND w.holder_event_id IS NOT NULL
+        AND w.holder_event_id <> ${eventId}::uuid AND w.expires_at > now()
+        AND (e.id IS NULL OR e.status = 'PROCESSING')`;
+    const [starting] = lease
+      ? []
+      : await this.prisma.$queryRaw<
+          { run_id: string; run: number; external_ref: string }[]
+        >`
+          SELECT j.run_id, r.number AS run, t.external_ref
+          FROM workspace_jobs j
+          JOIN webhook_events e ON e.id = j.event_id
+          JOIN runs r ON r.id = j.run_id
+          JOIN tasks t ON t.id = j.task_id
+          WHERE j.ended_at IS NULL AND e.status = 'PROCESSING' AND e.id <> ${eventId}::uuid
+          ORDER BY j.created_at LIMIT 1`;
+    const [{ ahead }] = await this.prisma.$queryRaw<{ ahead: number }[]>`
+      SELECT count(*)::int AS ahead FROM webhook_events
+      WHERE status = 'WAITING_WORKSPACE' AND parked_at IS NULL
+        AND received_at < ${receivedAt} AND id <> ${eventId}::uuid`;
+    const found = lease ?? starting;
+    const holder: QueueState['holder'] = !found
+      ? null
+      : found.run_id !== null &&
+          found.run !== null &&
+          found.external_ref !== null
+        ? {
+            runId: found.run_id,
+            run: found.run,
+            externalRef: found.external_ref,
+          }
+        : 'unnamed';
+    return { ahead, holder };
+  }
+
+  /** WP28: the event already had a queue entry that ended (a `/retry` re-queued the same `/approve`). */
+  async hasEnded(eventId: string): Promise<boolean> {
+    const ended = await this.prisma.workspaceJob.findFirst({
+      where: { eventId, endedAt: { not: null } },
+      select: { id: true },
+    });
+    return ended !== null;
+  }
+
+  /** WGW14, D13's first transaction: the queued comment stored with the wait, once per row. */
+  queued(
+    lease: HeldLease,
+    jobId: string,
+    queued: QueuedJob,
+  ): Promise<WorkspaceJob> {
+    return this.write(lease, async (tx) => {
+      await tx.$executeRaw`
+        UPDATE workspace_jobs
+        SET queued_at = now(), queued_body = ${queued.body}, queued_post_state = 'PENDING_POST',
+            waited_for_run_id = ${queued.waitedForRunId}::uuid, waited_for = ${queued.waitedFor},
+            ahead = ${queued.ahead}
+        WHERE id = ${jobId}::uuid AND queued_post_state IS NULL`;
+      return tx.workspaceJob.findUniqueOrThrow({ where: { id: jobId } });
+    });
+  }
+
+  /** D13's second transaction: the queued comment posted. */
+  async queuedPosted(
+    lease: HeldLease,
+    jobId: string,
+    commentId: string,
+  ): Promise<void> {
+    await this.write(lease, (tx) =>
+      tx.workspaceJob.update({
+        where: { id: jobId },
+        data: { queuedPostState: 'POSTED', queuedCommentId: commentId },
+      }),
+    );
   }
 
   /** The approval reached the queue: a new row (WP13). */
@@ -84,6 +198,42 @@ export class WorkspaceJobsStore {
     await this.write(lease, (tx) =>
       tx.workspaceJob.update({ where: { id: jobId }, data: job }),
     );
+  }
+
+  /**
+   * WGW12, WP25: at the run's end (the cancel's job, under the session lease), the run's open rows whose approval was
+   * dropped, or that never took the workspace; a row a coding pass is still finishing is left to that pass.
+   */
+  async drop(
+    lease: HeldLease,
+    runId: string,
+    worktree: WorktreeEnd,
+  ): Promise<number> {
+    return this.write(
+      lease,
+      (tx) => tx.$executeRaw`
+        UPDATE workspace_jobs j
+        SET ended_at = now(), outcome = 'dropped', worktree = ${worktree}
+        FROM webhook_events e
+        WHERE e.id = j.event_id AND j.run_id = ${runId}::uuid AND j.ended_at IS NULL
+          AND ((e.status = 'IGNORED' AND e.ignore_reason = 'run-ended') OR j.started_at IS NULL)`,
+    );
+  }
+
+  /**
+   * WGW12: the run's end dropped an approval that was waiting (its `processed_at` is the run's `ended_at`, one
+   * transaction), so the run-ended comment says so; the same answer on every call.
+   */
+  async droppedByEnd(runId: string): Promise<boolean> {
+    const [{ found }] = await this.prisma.$queryRaw<{ found: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM workspace_jobs j
+        JOIN webhook_events e ON e.id = j.event_id
+        JOIN runs r ON r.id = j.run_id
+        WHERE j.run_id = ${runId}::uuid AND e.status = 'IGNORED' AND e.ignore_reason = 'run-ended'
+          AND e.processed_at = r.ended_at
+      ) AS found`;
+    return found;
   }
 
   /**

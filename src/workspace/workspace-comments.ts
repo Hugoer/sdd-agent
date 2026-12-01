@@ -99,6 +99,53 @@ export function setupChangedBody(input: {
   ].join('\n');
 }
 
+/** WGW14, WP4: one queued comment per queue entry (job row). */
+export const queuedMarker = (jobId: string): string =>
+  `<!-- sdd-agent:workspace-queued:${jobId} -->`;
+
+/** The job the approval waits for: its issue (`#1`), one that can't be named, or none running yet. */
+export type QueueHolder = { issue: string } | 'unnamed' | null;
+
+/**
+ * WG2, WGW14, WP4: the comment of an approval that has to wait. After a `/retry` (WP28) the run continues, with no
+ * "Your `/approve` counts"; with no job running yet, `ahead` is at least 1.
+ */
+export function queuedComment(input: {
+  jobId: string;
+  run: number;
+  /** The `/approve`'s URL; none (spec 2's signed test requests) → plain text. */
+  approveUrl: string | undefined;
+  afterRetry: boolean;
+  holder: QueueHolder;
+  ahead: number;
+}): string {
+  const { holder, ahead } = input;
+  const startsByItself =
+    "This issue's code starts by itself, so there's nothing to do.";
+  const end =
+    ahead === 0
+      ? ". This issue's code starts right after it, so there's nothing to do."
+      : `; ${ahead === 1 ? '1 more approval is' : `${ahead} more approvals are`} ahead of this one. ${startsByItself}`;
+  let text: string;
+  if (input.afterRetry) {
+    const run = `⏳ Run ${input.run} continues after`;
+    text =
+      holder === null
+        ? `${run} the approvals ahead of it. ${startsByItself}`
+        : `${run} the bot's current coding job${holder === 'unnamed' ? '' : ` (${holder.issue})`}${end}`;
+  } else {
+    const yours = input.approveUrl
+      ? `[Your \`/approve\`](${input.approveUrl})`
+      : 'Your `/approve`';
+    const counts = `⏳ ${yours} counts. The bot codes one issue at a time`;
+    text =
+      holder === null
+        ? `${counts}; ${ahead === 1 ? '1 approval is' : `${ahead} approvals are`} ahead of this one. ${startsByItself}`
+        : `${counts} and ${holder === 'unnamed' ? 'is busy with another coding job' : `is coding ${holder.issue} now`}${end}`;
+  }
+  return `${queuedMarker(input.jobId)}\n${text}`;
+}
+
 /**
  * WGW20: the worktrees folder → `<WORKSPACE_WORKTREES_PATH>` first (it usually sits in the home folder), then the home
  * folder → `~`; longest form first, and only a whole folder name (`/Users/you` never shortens `/Users/you2`).

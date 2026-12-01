@@ -381,7 +381,7 @@ copy, WP29).
 
 - [x] The four commands green; the dev database migrated (T3).
 - [x] Your `npm run dev` starts and behaves as before (nothing calls the new code). No sandbox row.
-- [ ] You review and commit.
+- [x] You review and commit. (2026-11-29: Hugo committed it as `217ec6d`; ticked 2026-12-01.)
 
 ### Phase 2: The bot's git, proven on the sandbox
 
@@ -785,7 +785,10 @@ four suites. **Scope:** M (mechanical).
 
 ### Phase 5: The queue
 
-- [ ] **Task 16: The queued comment**
+- [x] **Task 16: The queued comment** (done 2026-12-01: the `/retry` form with no job running yet ends with "This
+  issue's code starts by itself, …" alone, since "after the approvals ahead of it" already counts them; the way back
+  after a crash is tested as the restart leaves it, the event `PENDING` and the new app's coding worker holding
+  another approval)
 
 **Description:** The hand-off (WG2, WGW14, WP4, WP24, WP28): when it has to wait (WP24: a live holder that isn't this
 event, a coding pass between its claim and its take, or older approvals not parked), and the row has no queued comment
@@ -795,9 +798,9 @@ yet → Tx1 (the body, `queued_at`, `waited_for_run_id`, `waited_for`,
 forms in `workspace-comments.ts`.
 
 **Acceptance criteria:**
-- [ ] Unit: every form of WP4 (none ahead, 1 and 2 ahead, no holder named, no job yet, the three `/retry` forms, no
+- [x] Unit: every form of WP4 (none ahead, 1 and 2 ahead, no holder named, no job yet, the three `/retry` forms, no
   link).
-- [ ] Integration: two approvals with a job running (`sleep 2`) → one comment on the second naming the first; three →
+- [x] Integration: two approvals with a job running (`sleep 2`) → one comment on the second naming the first; three →
   the third says "1 more approval is ahead"; the jobs start in received order, never two at once (their rows'
   `started_at`/`ended_at`); a second `/approve` while waiting → spec 7's "already approved", no second comment; a crash
   between Tx1 and the post → the retried hand-off posts it once (marker); the event's way back after a crash posts a
@@ -809,7 +812,10 @@ forms in `workspace-comments.ts`.
 `workspace-comments.ts` (+ spec), `workspace-jobs.store.ts`, `test/workspace-queue.integration.spec.ts` (new).
 **Scope:** M.
 
-- [ ] **Task 17: A run that ends, closes or stops while its approval waits**
+- [x] **Task 17: A run that ends, closes or stops while its approval waits** (done 2026-12-01: `/retry` releases the
+  parked approvals before its re-queue, so the rollback test proves both undone; the cancel hook's line reads the
+  approvals the run's end dropped (their `processed_at` is the run's `ended_at`: one transaction), so it is the same
+  on every call; "a `/retry` written before the stop" is spec 5's received-before rule, RLW3)
 
 **Description:** `EventsService.dropWaiting(externalRef, tx)` (the issue's `WAITING_WORKSPACE` rows → `IGNORED`
 `run-ended`, `processed_at`, `working_ended_at` when it started working) and `releaseParked(externalRef, tx)`
@@ -819,7 +825,7 @@ handler's `onCancel` (WP25): ends those rows `dropped`, returns "Its approval wa
 longer counts." (the same on a later call). The cancel's job takes a dropped event's sign down (WP7).
 
 **Acceptance criteria:**
-- [ ] Integration: the lane label removed while the approval waits → the run-ended comment with the line, the event
+- [x] Integration: the lane label removed while the approval waits → the run-ended comment with the line, the event
   `IGNORED` `run-ended` in the same transaction as the run's end, the row `dropped`, the coding drain never starts it;
   a restart (lane swap) → the same, the new run's start after it; a cancel while the coding worker holds the event
   before its router call → silent, row `dropped` (row 39); the issue closed while waiting → at its turn the
@@ -828,7 +834,7 @@ longer counts." (the same on a later call). The cancel's job takes a dropped eve
   follows; a `/retry` processed between the router's park and the coding worker's status write (a spy holds the
   write) → the approval isn't left parked (review); a restart drops a parked approval; a `/retry` refused (written
   before the stop) releases nothing.
-- [ ] The rows of "`/retry` and the cancel" above pass.
+- [x] The rows of "`/retry` and the cancel" above pass.
 
 **Verification:** the new suite, `test/workflow-tables.integration.spec.ts`; the four commands. **Dependencies:** T16.
 **Files:** `src/events/events.service.ts`, `src/workflow/run.service.ts`, `src/workflow/router.service.ts`,
@@ -836,8 +842,8 @@ longer counts." (the same on a later call). The cancel's job takes a dropped eve
 
 ### Checkpoint 5: after T16–T17
 
-- [ ] The four commands green.
-- [ ] **Sandbox (your OK for `gh` on the sandbox)**, my instance on 3000 with `WORKSPACE_SETUP_COMMAND=sleep 180` (the
+- [x] The four commands green. (2026-12-01: 2053 unit, 590 integration.)
+- [x] **Sandbox (your OK for `gh` on the sandbox)**, my instance on 3000 with `WORKSPACE_SETUP_COMMAND=sleep 180` (the
   slow rows; review: 60 s leaves no room for Q3's model call and Q4's replies inside one wait), in this order:
   1. I open `#F` (`workflow: full-sdd`) and wait for its first Grill question (one model call); I open `#C`, `#D`, `#E`
      (`workflow: code-only`) and wait for "Ready to code" on each.
@@ -858,7 +864,11 @@ longer counts." (the same on a later call). The cancel's job takes a dropped eve
      again → `#C`'s approval back first (WP1), then `#E`'s, still `WAITING_WORKSPACE` meanwhile; NO second queued
      comment on `#E`.
   Stop my instance.
-- [ ] You review and commit.
+  (2026-12-01: all 8 steps passed; `#F` = sandbox #105; `gh issue comment` failed twice with a GitHub GraphQL error,
+  so `#E`'s `/approve` went first and the roles became `#C` = #108, `#D` = #106, `#E` = #107, with every later comment
+  posted over REST; GitHub delivered one `/approve` webhook 12 s late, after two later comments; each row's result is
+  in the spec's matrix, and I4 is complete. The throwaway issues stay open.)
+- [x] You review and commit. (2026-12-01: Hugo reviewed the code; Claude committed at his request.)
 
 ### Phase 6: Invariants, docs, the rest of the matrix
 

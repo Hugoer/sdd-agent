@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stopComment } from '../workflow/workflow-comments.js';
 import {
   dirtyBody,
+  queuedComment,
   setupChangedBody,
   setupFailedBody,
   shortenPaths,
@@ -234,6 +235,92 @@ describe('shortenPaths (WGW20)', () => {
       }),
     ).toBe(
       '<WORKSPACE_WORKTREES_PATH>/7-run-1 <WORKSPACE_WORKTREES_PATH>/7-run-1 ~',
+    );
+  });
+});
+
+describe('queuedComment (WG2, WGW14, plan WP4)', () => {
+  const URL = 'https://github.com/o/r/issues/2#issuecomment-9';
+  const queued = (over: Partial<Parameters<typeof queuedComment>[0]>) =>
+    queuedComment({
+      jobId: 'job-1',
+      run: 1,
+      approveUrl: URL,
+      afterRetry: false,
+      holder: { issue: '#1' },
+      ahead: 0,
+      ...over,
+    });
+  const text = (body: string) => body.split('\n').slice(1).join('\n');
+
+  it('its marker names the job row', () => {
+    expect(queued({}).split('\n')[0]).toBe(
+      '<!-- sdd-agent:workspace-queued:job-1 -->',
+    );
+  });
+
+  it('(a) the holder named, none ahead', () => {
+    expect(text(queued({}))).toBe(
+      `⏳ [Your \`/approve\`](${URL}) counts. The bot codes one issue at a time and is coding #1 now. This issue's ` +
+        "code starts right after it, so there's nothing to do.",
+    );
+  });
+
+  it('(b) the holder named, 1 and 2 ahead', () => {
+    expect(text(queued({ ahead: 1 }))).toBe(
+      `⏳ [Your \`/approve\`](${URL}) counts. The bot codes one issue at a time and is coding #1 now; 1 more ` +
+        "approval is ahead of this one. This issue's code starts by itself, so there's nothing to do.",
+    );
+    expect(text(queued({ ahead: 2 }))).toContain(
+      'is coding #1 now; 2 more approvals are ahead of this one.',
+    );
+  });
+
+  it('(c) the holder not named', () => {
+    expect(text(queued({ holder: 'unnamed' }))).toBe(
+      `⏳ [Your \`/approve\`](${URL}) counts. The bot codes one issue at a time and is busy with another coding ` +
+        "job. This issue's code starts right after it, so there's nothing to do.",
+    );
+    expect(text(queued({ holder: 'unnamed', ahead: 1 }))).toContain(
+      'is busy with another coding job; 1 more approval is ahead of this one.',
+    );
+  });
+
+  it('(d) no job running yet, N ahead', () => {
+    expect(text(queued({ holder: null, ahead: 1 }))).toBe(
+      `⏳ [Your \`/approve\`](${URL}) counts. The bot codes one issue at a time; 1 approval is ahead of this one. ` +
+        "This issue's code starts by itself, so there's nothing to do.",
+    );
+    expect(text(queued({ holder: null, ahead: 2 }))).toContain(
+      '; 2 approvals are ahead of this one.',
+    );
+  });
+
+  it('(e) after a `/retry` (WP28): the run continues, no link, the three holders', () => {
+    expect(text(queued({ afterRetry: true, run: 2 }))).toBe(
+      "⏳ Run 2 continues after the bot's current coding job (#1). This issue's code starts right after it, so " +
+        "there's nothing to do.",
+    );
+    expect(text(queued({ afterRetry: true, run: 2, ahead: 1 }))).toBe(
+      "⏳ Run 2 continues after the bot's current coding job (#1); 1 more approval is ahead of this one. This " +
+        "issue's code starts by itself, so there's nothing to do.",
+    );
+    expect(text(queued({ afterRetry: true, run: 2, holder: 'unnamed' }))).toBe(
+      "⏳ Run 2 continues after the bot's current coding job. This issue's code starts right after it, so " +
+        "there's nothing to do.",
+    );
+    expect(
+      text(queued({ afterRetry: true, run: 2, holder: null, ahead: 1 })),
+    ).toBe(
+      "⏳ Run 2 continues after the approvals ahead of it. This issue's code starts by itself, so there's " +
+        'nothing to do.',
+    );
+    expect(queued({ afterRetry: true })).not.toContain(URL);
+  });
+
+  it('no link when the event has none (spec 2’s signed test requests)', () => {
+    expect(text(queued({ approveUrl: undefined }))).toMatch(
+      /^⏳ Your `\/approve` counts\. /,
     );
   });
 });

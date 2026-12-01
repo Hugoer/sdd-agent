@@ -131,6 +131,37 @@ export class EventsService {
    * it until `/retry` releases it. Written inside the pass, under the issue's session lease, so a `/retry` processed
    * after it always finds the mark.
    */
+  /**
+   * Spec 8 (WGW12): in the run's end transaction, the issue's approvals waiting for the workspace end `IGNORED`
+   * (`run-ended`), parked or not: one run at a time per issue, so they are that run's. `processed_at` is the
+   * transaction's `now()`, the run's `ended_at` too (the cancel hook's line reads it). Returns how many.
+   */
+  dropWaiting(
+    externalRef: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    return tx.$executeRaw`
+      UPDATE webhook_events
+      SET status = 'IGNORED', ignore_reason = 'run-ended', processed_at = now(),
+          working_ended_at = CASE WHEN working_started_at IS NOT NULL THEN now() ELSE working_ended_at END
+      WHERE external_ref = ${externalRef} AND status = 'WAITING_WORKSPACE'`;
+  }
+
+  /**
+   * Spec 8 (WG12, plan WP3): `/retry` releases the issue's parked approvals: `parked_at` cleared whatever their status
+   * (a pass between its park and its status write), the waiting ones due now. Returns how many.
+   */
+  releaseParked(
+    externalRef: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    return tx.$executeRaw`
+      UPDATE webhook_events
+      SET parked_at = NULL,
+          available_at = CASE WHEN status = 'WAITING_WORKSPACE' THEN now() ELSE available_at END
+      WHERE external_ref = ${externalRef} AND parked_at IS NOT NULL`;
+  }
+
   async park(eventId: string): Promise<void> {
     await this.prisma.$executeRaw`
       UPDATE webhook_events SET parked_at = now() WHERE id = ${eventId}::uuid`;

@@ -482,6 +482,7 @@ export class RouterService {
     if (!start) {
       await this.runs.cancel(job.lease, run, job.event.id);
       this.logger.log(`${job.tag} run ${run.number} cancelled`);
+      await this.droppedSignOff(job);
       routing.run = null;
       routing.state.run = null;
       await this.showStatus(job, 'draft');
@@ -501,6 +502,7 @@ export class RouterService {
     this.logger.log(
       `${job.tag} run ${run.number} restarted → run ${next.number} (${next.lane})`,
     );
+    await this.droppedSignOff(job);
     await this.postEndComment(
       job,
       run,
@@ -511,6 +513,18 @@ export class RouterService {
       endedByJob(job),
     );
     return this.startRun(job, routing, next);
+  }
+
+  /**
+   * Spec 8 (plan WP7): an approval the run's end dropped may hold the sign (a pass that went back to the queue): the
+   * mark now names a finished event, so spec 13's pending removal takes it down in this job.
+   */
+  private async droppedSignOff(job: Job): Promise<void> {
+    await this.sign.pending(
+      targetOf(job),
+      await this.tasks.get(job.lease.taskId),
+      job.event.id,
+    );
   }
 
   /** Plan Q1, Q2: a run-ended comment still pending, from the run's row and the event that ended it. */

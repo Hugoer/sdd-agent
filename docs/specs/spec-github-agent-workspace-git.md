@@ -1221,26 +1221,51 @@ start per value)
 
 **The queue (WG1, WG2, WGW1–WGW3, WGW12–WGW14)** — `#C`, `#D`, `#E` are `code-only` issues (no model call: "Ready to
 code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, review: the replies depend on the lane).
-- [ ] (slow) `/approve` `#C`, then `#D` within 10 s → `#D` gets one comment "⏳ [Your `/approve`](…) counts. The bot
+- [x] (slow) `/approve` `#C`, then `#D` within 10 s → `#D` gets one comment "⏳ [Your `/approve`](…) counts. The bot
   codes one issue at a time and is coding #C now. This issue's code starts right after it, so there's nothing to
   do."; `#C`'s timeline shows the bot mentioned it in `#D`; `#D` keeps `ready-for-dev` with NO 🚀 until `#C`'s job
   ends, then 🚀 and `bot: working` within seconds; the log has `#D run 1: queued behind #C run 1 (0 ahead)` and `#D
   run 1: took the workspace after …`; `#D`'s row: `queued_at`, `waited_for` = `#C` run 1, `ahead` 0, `started_at`
   after `#C`'s `ended_at`.
-- [ ] (slow) Three approvals `#C`, `#D`, `#E` → `#E`'s comment says "1 more approval is ahead of this one"; the jobs
+  (2026-12-01, Checkpoint 5: `#F` = sandbox #105; `gh issue comment` failed twice with a GitHub GraphQL error, so
+  `#E`'s `/approve` went first: the roles became `#C` = #108 (the running job), `#D` = #106, `#E` = #107, comments
+  posted over REST. `#D` got the comment word for word naming #108; #108's timeline shows the mention from #106 and
+  #107; `#D` kept `ready-for-dev` with no 🚀 until #108's job ended at 16:23:16, then 🚀 at 16:23:17 and `bot: working`;
+  the log: "#106 run 1: queued behind #108 run 1 (0 ahead)", "#106 run 1: took the workspace after 2 min 44 s"; the
+  row: `queued_at` set, `waited_for` `Hugoer/sdd-agent-sandbox#108 run 1`, `ahead` 0, `started_at` after #108's
+  `ended_at`.)
+- [x] (slow) Three approvals `#C`, `#D`, `#E` → `#E`'s comment says "1 more approval is ahead of this one"; the jobs
   start in that order, never two at once.
-- [ ] (slow) While `#D` waits, answer a Grill question on `#F` → its next question is posted before `#C`'s job ends.
-- [ ] (slow) While `#D` waits: `/approve` again → one "already approved" reply; `/refresh` → "has nothing to refresh: a
+  (2026-12-01, Checkpoint 5: #107's comment: "is coding #108 now; 1 more approval is ahead of this one"; the jobs:
+  #108 16:20:08–16:23:17, #106 16:23:19–16:26:27, then #107 (its `issue-closed` stop at its turn, its `/retry` job
+  16:26:52–16:30:00): in received order, never two at once.)
+- [x] (slow) While `#D` waits, answer a Grill question on `#F` → its next question is posted before `#C`'s job ends.
+  (2026-12-01, Checkpoint 5: answered at 16:20:51 while #108's job ran: the Grill's evaluation (2 model turns) posted
+  round 2 at 16:21:59; #108's job ended at 16:23:16.)
+- [x] (slow) While `#D` waits: `/approve` again → one "already approved" reply; `/refresh` → "has nothing to refresh: a
   `code-only` run has no Spec or Plan …" (in `full-sdd` or `spec-code` it would be "comes too late: every approval of
   run 1 is in …", covered by spec 13's tests); NO second queued comment.
-- [ ] (slow) While `#D` waits, remove its `workflow:` label → the run-ended comment with "Its approval was waiting for
+  (2026-12-01, Checkpoint 5: on #106: "already approved" (GitHub delivered that `/approve`'s webhook 12 s late, after
+  the `/refresh`, so its reply came after the Grill's model call); `/refresh` → the `code-only` reply; one queued
+  comment.)
+- [x] (slow) While `#D` waits, remove its `workflow:` label → the run-ended comment with "Its approval was waiting for
   the workspace and no longer counts."; `#D`'s event `IGNORED` (`run-ended`) at once; its row `dropped`; when `#C`
   ends, `#D` never starts.
-- [ ] (slow) While `#E` waits, close `#E` → at its turn: "⚠️ Run 1 stopped at step `workspace`: this issue was closed
+  (2026-12-01, Checkpoint 5: #106 waiting after its `/retry` (the `/retry` form: "⏳ Run 1 continues after the bot's
+  current coding job (#108). …", no link): the run-ended comment with the line; its event `IGNORED` (`run-ended`), its
+  `processed_at` = the run's `ended_at` (one transaction); its row `dropped`/`none`; #108's job ended at 16:33:37 and
+  #106 never started.)
+- [x] (slow) While `#E` waits, close `#E` → at its turn: "⚠️ Run 1 stopped at step `workspace`: this issue was closed
   while its approval waited for the workspace. Reopen it first. (`issue-closed`)"; reopen, `/retry` → its job runs.
-- [ ] (slow) `kill -9` the app while `#E` waits → start it again → `#E` still `WAITING_WORKSPACE`, starts when the
+  (2026-12-01, Checkpoint 5: #107 closed at 16:23:45 while #106's job ran: at its turn (16:26:27) the stop word for
+  word, its row `closed`/`issue-closed`; reopened, `/retry` → its job, the `code` stop.)
+- [x] (slow) `kill -9` the app while `#E` waits → start it again → `#E` still `WAITING_WORKSPACE`, starts when the
   workspace is free; NO second queued comment. (2026-11-29, plan WP1: the approval whose job ran at the kill comes
   back to the queue and starts first.)
+  (2026-12-01, Checkpoint 5: #108's job running (after its `/retry`) and #107 waiting with its queued comment: `kill
+  -9` at 16:34:24; at the start: `kept: 108-run-1`, #108's approval back in the coding queue and taken first ("took
+  the workspace again", its `sleep 180` from the killed app stopped first, WP34), its row continued; #107 waited, then
+  "took the workspace after 3 min 46 s"; still two queued comments on #107, one per queue entry.)
 
 **Leftovers (WG3, WGW10)**
 - [x] (slow) `kill -9` the app during `#G`'s job; put a file `scratch.txt` in the folder `G-run-1`; start the app →
@@ -1307,11 +1332,13 @@ code", then `/approve`); `#F` is a `full-sdd` issue at Grill Me (2026-11-27, rev
   overlap another job → FAIL.
 - [ ] `grep -c ghs_` over the app log and a dump of the database → 0: no token stored or logged.
 - [ ] No issue keeps `bot: working` after its job; every approval that waited got exactly one queued comment.
-- [ ] Your clone's `.git/config` and `.git/hooks` are byte-identical (`shasum`) before and after the job rows (the
+- [x] Your clone's `.git/config` and `.git/hooks` are byte-identical (`shasum`) before and after the job rows (the
   `insteadOf` row puts its copy back).
   (2026-12-01, Checkpoint 4: on `wip` with ` M README.md` from before #101's first job to after #104's: the branch,
   the status, `origin/main`, the worktree list, `.git/config` and the 14 hooks identical; Checkpoint 5's job rows
   complete it.)
+  (2026-12-01, Checkpoint 5: on `main`, clean, before and after the queue's job rows: the same `.git/config` checksum
+  `47678b91…` and the same 14 hooks.)
 
 ## Success criteria
 
